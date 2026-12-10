@@ -47,28 +47,37 @@ match writes a small `not_found` sidecar so it is not retried on every run.
 
 ## Credentials
 
+NBUI does **not** include or embed ScreenScraper developer credentials. Each
+user must request their own developer access from ScreenScraper.
+
 The first launch of **Tools → Scraper** creates
 `/.userdata/shared/screenscraper.txt` as an empty template. The `.userdata`
 folder is hidden in Finder and Explorer, so enable hidden files or open the
 card over adb. Fill the file in on the SD card:
 
 ```text
-devid=your_developer_id
-devpassword=your_developer_password
+devid=...
+devpassword=...
 softname=NBUI
 
 # Optional: a personal ScreenScraper account raises the request rate.
-ssid=your_user_id
-sspassword=your_user_password
+ssid=...
+sspassword=...
 ```
 
-`devid`/`devpassword` are ScreenScraper **developer** credentials, not your
-normal site login. Request them at https://www.screenscraper.fr/ — the optional
-`ssid`/`sspassword` pair is the account that raises the request limit.
+To get the values:
 
-The tool shows `Credentials: INCOMPLETE` until both developer values are
-filled in. Do not commit this file. A different location can be passed with
-`--credentials`.
+1. Create a free ScreenScraper account if you want the higher rate limit.
+2. Request developer API access from ScreenScraper
+   (https://www.screenscraper.fr/webapi2.php).
+3. Put the issued `devid` and `devpassword` in the file.
+
+`devid`/`devpassword` are **developer** credentials, not your normal site
+login. `ssid`/`sspassword` are optional and only raise the request limit.
+
+The tool shows `Credentials: INCOMPLETE` and a reminder until both developer
+values are filled in. Do not commit this file. A different location can be
+passed with `--credentials`.
 
 ## Usage
 

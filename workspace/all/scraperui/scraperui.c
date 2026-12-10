@@ -31,6 +31,7 @@
 
 #define SCRAPER_PATH SYSTEM_PATH "/bin/scraper.elf"
 #define SCRAPER_CREDENTIALS SHARED_USERDATA_PATH "/screenscraper.txt"
+#define CREDENTIALS_HELP "Request dev keys at screenscraper.fr"
 #define MAX_TARGETS 40
 #define MAX_LINES 7
 #define VISIBLE_ROWS 8
@@ -134,6 +135,8 @@ static CredentialsState credentials_state(void) {
 	return (has_value(devid) && has_value(devpassword)) ? CREDENTIALS_OK : CREDENTIALS_INCOMPLETE;
 }
 
+// NBUI deliberately ships no ScreenScraper developer credentials. Each user
+// must request their own; this only creates the editable template.
 static void ensure_credentials_template(void) {
 	if (exists(SCRAPER_CREDENTIALS)) return;
 
@@ -144,7 +147,8 @@ static void ensure_credentials_template(void) {
 	if (!file) return;
 	fputs(
 		"# ScreenScraper credentials for the Scraper tool.\n"
-		"# Request developer credentials at https://www.screenscraper.fr/\n"
+		"# These are YOUR OWN developer credentials; they are not included with NBUI.\n"
+		"# Request developer access at https://www.screenscraper.fr/\n"
 		"devid=\n"
 		"devpassword=\n"
 		"softname=NBUI\n"
@@ -627,6 +631,7 @@ int main(int argc, char** argv) {
 	InitSettings();
 	ensure_credentials_template();
 	credentials_status = credentials_state();
+	if (credentials_status == CREDENTIALS_INCOMPLETE) set_notice(CREDENTIALS_HELP);
 	GFX_UI_NEO = 1;
 	screen = GFX_init(MODE_MENU);
 	PAD_init();
@@ -673,7 +678,7 @@ int main(int argc, char** argv) {
 					set_notice("Could not create .userdata/shared/screenscraper.txt");
 				}
 				else if (credentials_status == CREDENTIALS_INCOMPLETE) {
-					set_notice("Edit .userdata/shared/screenscraper.txt");
+					set_notice(CREDENTIALS_HELP);
 				}
 				else {
 					start_scrape(&targets[selected]);

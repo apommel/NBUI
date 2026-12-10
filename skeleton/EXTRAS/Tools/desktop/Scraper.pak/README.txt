@@ -1,5 +1,8 @@
 Scraper (ScreenScraper)
 
+NBUI does not include or embed ScreenScraper developer credentials.
+You must request your own developer access from ScreenScraper.
+
 The first launch creates this file on the SD card:
 
   /.userdata/shared/screenscraper.txt
@@ -13,11 +16,14 @@ Open it on a computer and fill in:
   devid=...
   devpassword=...
 
-Those are ScreenScraper developer credentials, not your normal
-ScreenScraper account. Request them at:
+To get them:
 
-  https://www.screenscraper.fr/
+  1. Create a free ScreenScraper account (optional, for higher limits).
+  2. Request developer API access at:
+     https://www.screenscraper.fr/webapi2.php
+  3. Put the issued devid and devpassword in the file.
 
+Those are developer credentials, not your normal ScreenScraper account.
 You can optionally add your own account to raise the request limit:
 
   ssid=...
