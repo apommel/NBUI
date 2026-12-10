@@ -68,8 +68,9 @@ sspassword=...
 To get the values:
 
 1. Create a free ScreenScraper account if you want the higher rate limit.
-2. Request developer API access from ScreenScraper
-   (https://www.screenscraper.fr/webapi2.php).
+2. Request developer API access in the ScreenScraper forum:
+   https://www.screenscraper.fr/forumsujets.php?frub=12
+   (API documentation: https://www.screenscraper.fr/webapi2.php)
 3. Put the issued `devid` and `devpassword` in the file.
 
 `devid`/`devpassword` are **developer** credentials, not your normal site
@@ -86,7 +87,8 @@ the card, shows Wi-Fi and credential status, and streams the backend's progress
 into a Neo-styled screen. Counts include disc descriptors inside game folders,
 so folder-based PlayStation and Dreamcast libraries appear alongside cartridge
 systems. Choose **All systems** or one system, press A, and press B to stop a
-running scrape.
+running scrape. Press **Y** at any time for the on-device credential setup
+screen.
 
 The same backend can still be run over adb:
 

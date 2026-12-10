@@ -44,6 +44,7 @@ typedef struct {
 
 typedef enum {
 	UI_MAIN,
+	UI_SETUP,
 	UI_RUNNING,
 	UI_DONE,
 } UiState;
@@ -148,7 +149,8 @@ static void ensure_credentials_template(void) {
 	fputs(
 		"# ScreenScraper credentials for the Scraper tool.\n"
 		"# These are YOUR OWN developer credentials; they are not included with NBUI.\n"
-		"# Request developer access at https://www.screenscraper.fr/\n"
+		"# Request developer access in the ScreenScraper forum:\n"
+		"# https://www.screenscraper.fr/forumsujets.php?frub=12\n"
 		"devid=\n"
 		"devpassword=\n"
 		"softname=NBUI\n"
@@ -560,7 +562,53 @@ static void draw_main(void) {
 			screen->h - SCALE1(PADDING + PILL_SIZE + 22),
 			screen->w - pad * 2, NEO_color(NEO_RED), -1);
 	}
-	NEO_blitButtonGroup((char*[]){ "B","BACK", "A","SCRAPE", NULL }, 1, screen, 1);
+	NEO_blitButtonGroup((char*[]){ "B","BACK", "Y","SETUP", "A","SCRAPE", NULL }, 1, screen, 1);
+}
+
+static void draw_setup(void) {
+	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
+	int pad = SCALE1(PADDING);
+	int hardware_w = NEO_blitHardwareGroup(screen, 0);
+	NEO_header(screen, "SCRAPER", "SETUP", screen->w - pad - hardware_w - SCALE1(12));
+
+	TTF_Font* body = font.label;
+	TTF_Font* section = font.neoSmall;
+	int body_h = TTF_FontHeight(body);
+	int section_h = TTF_FontHeight(section);
+	int y = pad + NEO_HEADER_H + SCALE1(4);
+	draw_status_line(y);
+	y += TTF_FontHeight(font.label) + SCALE1(4);
+
+	int body_w = screen->w - pad * 2;
+	int inset = pad + SCALE1(10);
+
+	NEO_text(screen, font.neoBold, "Developer credentials are not included.", pad, y, body_w, NEO_color(NEO_INK), -1);
+	y += TTF_FontHeight(font.neoBold) + SCALE1(4);
+
+	NEO_text(screen, section, "1. REQUEST ACCESS", pad, y, body_w, NEO_color(NEO_YELLOW), -1);
+	y += section_h + SCALE1(2);
+	NEO_text(screen, body, "https://www.screenscraper.fr/forumsujets.php?frub=12", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(4);
+
+	NEO_text(screen, section, "2. OPEN THE FILE", pad, y, body_w, NEO_color(NEO_YELLOW), -1);
+	y += section_h + SCALE1(2);
+	NEO_text(screen, body, "/.userdata/shared/screenscraper.txt", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(2);
+	NEO_text(screen, body, "Hidden folder; enable hidden files.", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK_SOFT), -1);
+	y += body_h + SCALE1(4);
+
+	NEO_text(screen, section, "3. FILL IN", pad, y, body_w, NEO_color(NEO_YELLOW), -1);
+	y += section_h + SCALE1(2);
+	NEO_text(screen, body, "devid=...", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(2);
+	NEO_text(screen, body, "devpassword=...", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(2);
+	NEO_text(screen, body, "softname=NBUI", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(4);
+
+	NEO_text(screen, body, "Optional: ssid=... / sspassword=... for a higher limit", pad, y, body_w, NEO_color(NEO_INK_SOFT), -1);
+
+	NEO_blitButtonGroup((char*[]){ "B","BACK", "A","RETRY", NULL }, 1, screen, 1);
 }
 
 static void draw_running(void) {
@@ -674,20 +722,53 @@ int main(int argc, char** argv) {
 				if (!exists(SCRAPER_PATH)) {
 					set_notice("scraper.elf is missing from .system");
 				}
-				else if (credentials_status == CREDENTIALS_MISSING) {
-					set_notice("Could not create .userdata/shared/screenscraper.txt");
-				}
-				else if (credentials_status == CREDENTIALS_INCOMPLETE) {
-					set_notice(CREDENTIALS_HELP);
-				}
 				else {
-					start_scrape(&targets[selected]);
+					ensure_credentials_template();
+					credentials_status = credentials_state();
+					if (credentials_status == CREDENTIALS_MISSING) {
+						set_notice("Could not create .userdata/shared/screenscraper.txt");
+					}
+					else if (credentials_status == CREDENTIALS_INCOMPLETE) {
+						set_notice("");
+						state = UI_SETUP;
+					}
+					else {
+						start_scrape(&targets[selected]);
+					}
 				}
+			}
+			else if (PAD_justPressed(BTN_Y)) {
+				ensure_credentials_template();
+				credentials_status = credentials_state();
+				set_notice("");
+				state = UI_SETUP;
 			}
 			else if (PAD_justPressed(BTN_B)) {
 				quit = 1;
 			}
 			draw_main();
+		}
+		else if (state == UI_SETUP) {
+			if (PAD_justPressed(BTN_A)) {
+				ensure_credentials_template();
+				credentials_status = credentials_state();
+				if (credentials_status == CREDENTIALS_OK) {
+					set_notice("");
+					state = UI_MAIN;
+				}
+				else if (credentials_status == CREDENTIALS_MISSING) {
+					set_notice("Could not create .userdata/shared/screenscraper.txt");
+				}
+				else {
+					set_notice(CREDENTIALS_HELP);
+				}
+			}
+			else if (PAD_justPressed(BTN_B)) {
+				if (credentials_status == CREDENTIALS_INCOMPLETE) set_notice(CREDENTIALS_HELP);
+				else set_notice("");
+				state = UI_MAIN;
+			}
+			draw_setup();
 		}
 		else if (state == UI_RUNNING) {
 			if (PAD_justPressed(BTN_B)) {

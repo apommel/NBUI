@@ -734,7 +734,9 @@ static void print_usage(const char* program) {
 	printf("  --credentials <path>      ScreenScraper credentials file\n");
 	printf("  --verbose                 show hashes and image names\n");
 	printf("\nCredentials are not included with NBUI. Request your own developer\n");
-	printf("credentials from ScreenScraper, then use:\n");
+	printf("credentials in the ScreenScraper forum:\n");
+	printf("  https://www.screenscraper.fr/forumsujets.php?frub=12\n");
+	printf("Then use:\n");
 	printf("  devid=... devpassword=... [ssid=... sspassword=...]\n");
 	printf("Default path: %s\n", SC_CREDENTIALS_FILE);
 }
