@@ -32,7 +32,9 @@ PLATFORMS=tg5040 ./scripts/package-updaternb.sh
 ```
 
 The output is `build/BASE/UpdaterNB.pakz`, which `make package` includes in the
-base release. The boot installer unpacks the matching platform folder.
+base release. The boot installer unpacks the matching platform folder. The
+release workflow also attaches that same `UpdaterNB.pakz` to the GitHub release
+so it can be downloaded on its own.
 
 ## Controls
 

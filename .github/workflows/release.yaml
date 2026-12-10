@@ -185,6 +185,12 @@ jobs:
           name: ${{ env.RELEASE_NAME }}-extras.zip
           path: releases/${{ env.RELEASE_NAME }}-extras.zip
 
+      - name: Upload UpdaterNB
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ env.RELEASE_NAME }}-UpdaterNB.pakz
+          path: build/BASE/UpdaterNB.pakz
+
       - name: Skip Attest for PRs from forks
         id: skip
         if: github.ref != 'refs/heads/main'
@@ -199,6 +205,7 @@ jobs:
             releases/${{ env.RELEASE_NAME }}-all.zip
             releases/${{ env.RELEASE_NAME }}-base.zip
             releases/${{ env.RELEASE_NAME }}-extras.zip
+            build/BASE/UpdaterNB.pakz
 
   release:
     needs:
