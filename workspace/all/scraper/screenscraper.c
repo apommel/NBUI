@@ -450,12 +450,20 @@ int SC_load_credentials(const char* path, SC_Credentials* creds) {
 		if (file) {
 			char line[512];
 			while (fgets(line, sizeof(line), file)) {
-				trim(line);
-				if (!line[0] || line[0] == '#') continue;
-				char* equals = strchr(line, '=');
+				char* text = line;
+				// Notepad and some other editors prepend a UTF-8 BOM.
+				if (text[0] && text[1] && text[2] &&
+						(unsigned char)text[0] == 0xEF &&
+						(unsigned char)text[1] == 0xBB &&
+						(unsigned char)text[2] == 0xBF) {
+					text += 3;
+				}
+				trim(text);
+				if (!text[0] || text[0] == '#') continue;
+				char* equals = strchr(text, '=');
 				if (!equals) continue;
 				*equals = '\0';
-				char* key = line;
+				char* key = text;
 				char* value = equals + 1;
 				trim(key);
 				trim(value);

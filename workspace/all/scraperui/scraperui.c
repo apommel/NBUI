@@ -73,6 +73,89 @@ static void set_notice(const char* text) {
 	snprintf(notice, sizeof(notice), "%s", text ? text : "");
 }
 
+typedef enum {
+	CREDENTIALS_MISSING,
+	CREDENTIALS_INCOMPLETE,
+	CREDENTIALS_OK,
+} CredentialsState;
+
+static CredentialsState credentials_status = CREDENTIALS_MISSING;
+
+static int has_value(const char* text) {
+	while (text && *text) {
+		if (!isspace((unsigned char)*text)) return 1;
+		text++;
+	}
+	return 0;
+}
+
+static CredentialsState credentials_state(void) {
+	FILE* file = fopen(SCRAPER_CREDENTIALS, "r");
+	if (!file) return CREDENTIALS_MISSING;
+
+	char devid[256] = "";
+	char devpassword[256] = "";
+	char line[512];
+	while (fgets(line, sizeof(line), file)) {
+		char* text = line;
+		if (text[0] && text[1] && text[2] &&
+				(unsigned char)text[0] == 0xEF &&
+				(unsigned char)text[1] == 0xBB &&
+				(unsigned char)text[2] == 0xBF) {
+			text += 3;
+		}
+		while (*text == ' ' || *text == '\t') text++;
+		if (!*text || *text == '#' || *text == '\r' || *text == '\n') continue;
+
+		char* equals = strchr(text, '=');
+		if (!equals) continue;
+		*equals = '\0';
+		char* key = text;
+		char* value = equals + 1;
+		char* end = key + strlen(key);
+		while (end > key && (end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
+		while (*value == ' ' || *value == '\t') value++;
+		end = value + strlen(value);
+		while (end > value && (end[-1] == ' ' || end[-1] == '\t' ||
+				end[-1] == '\r' || end[-1] == '\n')) {
+			*--end = '\0';
+		}
+		size_t length = strlen(value);
+		if (length >= 2 && ((value[0] == '"' && value[length - 1] == '"') ||
+				(value[0] == '\'' && value[length - 1] == '\''))) {
+			value[length - 1] = '\0';
+			value++;
+		}
+		if (!strcasecmp(key, "devid")) snprintf(devid, sizeof(devid), "%s", value);
+		else if (!strcasecmp(key, "devpassword")) snprintf(devpassword, sizeof(devpassword), "%s", value);
+	}
+	fclose(file);
+
+	return (has_value(devid) && has_value(devpassword)) ? CREDENTIALS_OK : CREDENTIALS_INCOMPLETE;
+}
+
+static void ensure_credentials_template(void) {
+	if (exists(SCRAPER_CREDENTIALS)) return;
+
+	mkdir(SDCARD_PATH "/.userdata", 0755);
+	mkdir(SHARED_USERDATA_PATH, 0755);
+
+	FILE* file = fopen(SCRAPER_CREDENTIALS, "w");
+	if (!file) return;
+	fputs(
+		"# ScreenScraper credentials for the Scraper tool.\n"
+		"# Request developer credentials at https://www.screenscraper.fr/\n"
+		"devid=\n"
+		"devpassword=\n"
+		"softname=NBUI\n"
+		"\n"
+		"# Optional: your own ScreenScraper account raises the request limit.\n"
+		"ssid=\n"
+		"sspassword=\n",
+		file);
+	fclose(file);
+}
+
 static void fit_text(TTF_Font* font, const char* in, char* out, int maxw) {
 	if (!in) {
 		out[0] = '\0';
@@ -407,9 +490,16 @@ static void draw_status_line(int y) {
 	int strength = PLAT_connectionStrength();
 	const char* wifi = strength > SIGNAL_STRENGTH_OFF ? "Wi-Fi: ON" : "Wi-Fi: OFF";
 	uint32_t wifi_color = strength > SIGNAL_STRENGTH_OFF ? NEO_color(NEO_GREEN) : NEO_color(NEO_RED);
-	int has_credentials = exists(SCRAPER_CREDENTIALS);
-	const char* cred = has_credentials ? "Credentials: OK" : "Credentials: MISSING";
-	uint32_t cred_color = has_credentials ? NEO_color(NEO_GREEN) : NEO_color(NEO_RED);
+	const char* cred = "Credentials: OK";
+	uint32_t cred_color = NEO_color(NEO_GREEN);
+	if (credentials_status == CREDENTIALS_MISSING) {
+		cred = "Credentials: MISSING";
+		cred_color = NEO_color(NEO_RED);
+	}
+	else if (credentials_status == CREDENTIALS_INCOMPLETE) {
+		cred = "Credentials: INCOMPLETE";
+		cred_color = NEO_color(NEO_YELLOW);
+	}
 
 	NEO_text(screen, font.label, wifi, SCALE1(PADDING), y, screen->w / 2, wifi_color, -1);
 	NEO_text(screen, font.label, cred, screen->w / 2, y, screen->w / 2 - SCALE1(PADDING), cred_color, 1);
@@ -535,6 +625,8 @@ int main(int argc, char** argv) {
 	(void)argv;
 	PWR_setCPUSpeed(CPU_SPEED_AUTO);
 	InitSettings();
+	ensure_credentials_template();
+	credentials_status = credentials_state();
 	GFX_UI_NEO = 1;
 	screen = GFX_init(MODE_MENU);
 	PAD_init();
@@ -577,8 +669,11 @@ int main(int argc, char** argv) {
 				if (!exists(SCRAPER_PATH)) {
 					set_notice("scraper.elf is missing from .system");
 				}
-				else if (!exists(SCRAPER_CREDENTIALS)) {
-					set_notice("Missing .userdata/shared/screenscraper.txt");
+				else if (credentials_status == CREDENTIALS_MISSING) {
+					set_notice("Could not create .userdata/shared/screenscraper.txt");
+				}
+				else if (credentials_status == CREDENTIALS_INCOMPLETE) {
+					set_notice("Edit .userdata/shared/screenscraper.txt");
 				}
 				else {
 					start_scrape(&targets[selected]);

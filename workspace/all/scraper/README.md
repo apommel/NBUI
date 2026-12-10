@@ -47,7 +47,10 @@ match writes a small `not_found` sidecar so it is not retried on every run.
 
 ## Credentials
 
-Create `/.userdata/shared/screenscraper.txt` on the SD card:
+The first launch of **Tools → Scraper** creates
+`/.userdata/shared/screenscraper.txt` as an empty template. The `.userdata`
+folder is hidden in Finder and Explorer, so enable hidden files or open the
+card over adb. Fill the file in on the SD card:
 
 ```text
 devid=your_developer_id
@@ -59,7 +62,12 @@ ssid=your_user_id
 sspassword=your_user_password
 ```
 
-Do not commit this file. A different location can be passed with
+`devid`/`devpassword` are ScreenScraper **developer** credentials, not your
+normal site login. Request them at https://www.screenscraper.fr/ — the optional
+`ssid`/`sspassword` pair is the account that raises the request limit.
+
+The tool shows `Credentials: INCOMPLETE` until both developer values are
+filled in. Do not commit this file. A different location can be passed with
 `--credentials`.
 
 ## Usage
