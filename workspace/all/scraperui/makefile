@@ -20,8 +20,10 @@ SDL?=SDL
 ###########################################################
 
 TARGET = scraperui
-INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
+INCDIR = -I. -I../common/ -I../scraper/ -I../../$(PLATFORM)/platform/
 SOURCE = $(TARGET).c ../common/api.c ../common/config.c ../common/neo.c ../common/utils.c ../common/scaler.c ../../$(PLATFORM)/platform/platform.c
+
+PYTHON ?= python3
 
 CC = $(CROSS_COMPILE)gcc
 CFLAGS  += $(OPT)
@@ -30,9 +32,15 @@ LDFLAGS += -lmsettings
 
 PRODUCT= build/$(PLATFORM)/$(TARGET).elf
 
-all: $(PREFIX_LOCAL)/include/msettings.h
+.PHONY: all credentials clean
+
+all: credentials $(PREFIX_LOCAL)/include/msettings.h
 	mkdir -p build/$(PLATFORM)
 	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
+
+credentials:
+	$(PYTHON) ../scraper/gen_credentials_header.py
+
 clean:
 	rm -f $(PRODUCT)
 

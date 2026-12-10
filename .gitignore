@@ -52,3 +52,7 @@ CLAUDE.md
 
 # ScreenScraper credentials live on the SD card, never in the repo
 **/screenscraper.txt
+
+# Scraper app credentials: local values and the generated header
+workspace/all/scraper/credentials.env
+workspace/all/scraper/sc_builtin.h

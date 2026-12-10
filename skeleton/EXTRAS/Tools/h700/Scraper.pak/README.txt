@@ -1,12 +1,13 @@
 Scraper (ScreenScraper)
 
-NBUI does not include or embed ScreenScraper developer credentials.
-You must request your own developer access from ScreenScraper.
+In the Scraper tool, press Y for the setup screen at any time.
 
-In the Scraper tool, press Y for the setup screen at any time. It shows
-these steps on the device.
+Release builds may include NBUI's app developer credentials. If the tool
+shows "Credentials: BUILT-IN", no developer keys are needed. You can still
+add your own ScreenScraper account for a higher request limit.
 
-The first launch creates this file on the SD card:
+If it shows "Credentials: INCOMPLETE", this build needs your own developer
+credentials. The first launch creates this file on the SD card:
 
   /.userdata/shared/screenscraper.txt
 
@@ -27,11 +28,9 @@ To get them:
      (API documentation: https://www.screenscraper.fr/webapi2.php)
   3. Put the issued devid and devpassword in the file.
 
-Those are developer credentials, not your normal ScreenScraper account.
-You can optionally add your own account to raise the request limit:
+Optional: add your own ScreenScraper account to raise the request limit:
 
   ssid=...
   sspassword=...
 
-The tool shows "Credentials: INCOMPLETE" until devid and devpassword
-are filled in.
+Developer credentials are not your normal ScreenScraper account.

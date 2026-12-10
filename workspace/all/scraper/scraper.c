@@ -733,7 +733,8 @@ static void print_usage(const char* program) {
 	printf("  --limit <n>               stop after n ROMs\n");
 	printf("  --credentials <path>      ScreenScraper credentials file\n");
 	printf("  --verbose                 show hashes and image names\n");
-	printf("\nCredentials are not included with NBUI. Request your own developer\n");
+	printf("\nThe credentials file overrides any built-in app credentials.\n");
+	printf("If this build has no app credentials, request your own developer\n");
 	printf("credentials in the ScreenScraper forum:\n");
 	printf("  https://www.screenscraper.fr/forumsujets.php?frub=12\n");
 	printf("Then use:\n");

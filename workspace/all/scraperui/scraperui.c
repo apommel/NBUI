@@ -28,6 +28,7 @@
 #include "utils.h"
 #include "config.h"
 #include "neo.h"
+#include "sc_builtin.h"
 
 #define SCRAPER_PATH SYSTEM_PATH "/bin/scraper.elf"
 #define SCRAPER_CREDENTIALS SHARED_USERDATA_PATH "/screenscraper.txt"
@@ -78,6 +79,7 @@ static void set_notice(const char* text) {
 typedef enum {
 	CREDENTIALS_MISSING,
 	CREDENTIALS_INCOMPLETE,
+	CREDENTIALS_BUILTIN,
 	CREDENTIALS_OK,
 } CredentialsState;
 
@@ -93,7 +95,13 @@ static int has_value(const char* text) {
 
 static CredentialsState credentials_state(void) {
 	FILE* file = fopen(SCRAPER_CREDENTIALS, "r");
-	if (!file) return CREDENTIALS_MISSING;
+	if (!file) {
+#if SC_HAS_BUILTIN_CREDENTIALS
+		return CREDENTIALS_BUILTIN;
+#else
+		return CREDENTIALS_MISSING;
+#endif
+	}
 
 	char devid[256] = "";
 	char devpassword[256] = "";
@@ -133,11 +141,17 @@ static CredentialsState credentials_state(void) {
 	}
 	fclose(file);
 
-	return (has_value(devid) && has_value(devpassword)) ? CREDENTIALS_OK : CREDENTIALS_INCOMPLETE;
+	if (has_value(devid) && has_value(devpassword)) return CREDENTIALS_OK;
+#if SC_HAS_BUILTIN_CREDENTIALS
+	return CREDENTIALS_BUILTIN;
+#else
+	return CREDENTIALS_INCOMPLETE;
+#endif
 }
 
-// NBUI deliberately ships no ScreenScraper developer credentials. Each user
-// must request their own; this only creates the editable template.
+// Create the editable credentials file if it is missing. Release builds may
+// compile in app credentials; the template still lets users add their account
+// or override the developer pair.
 static void ensure_credentials_template(void) {
 	if (exists(SCRAPER_CREDENTIALS)) return;
 
@@ -146,19 +160,34 @@ static void ensure_credentials_template(void) {
 
 	FILE* file = fopen(SCRAPER_CREDENTIALS, "w");
 	if (!file) return;
-	fputs(
-		"# ScreenScraper credentials for the Scraper tool.\n"
-		"# These are YOUR OWN developer credentials; they are not included with NBUI.\n"
-		"# Request developer access in the ScreenScraper forum:\n"
-		"# https://www.screenscraper.fr/forumsujets.php?frub=12\n"
-		"devid=\n"
-		"devpassword=\n"
-		"softname=NBUI\n"
-		"\n"
-		"# Optional: your own ScreenScraper account raises the request limit.\n"
-		"ssid=\n"
-		"sspassword=\n",
-		file);
+	if (SC_HAS_BUILTIN_CREDENTIALS) {
+		fputs(
+			"# NBUI includes app developer credentials; no keys are required.\n"
+			"# Optional: add your own ScreenScraper account for a higher limit.\n"
+			"ssid=\n"
+			"sspassword=\n"
+			"\n"
+			"# Optional: override the built-in developer credentials.\n"
+			"devid=\n"
+			"devpassword=\n"
+			"softname=NBUI-Scraper\n",
+			file);
+	}
+	else {
+		fputs(
+			"# ScreenScraper credentials for the Scraper tool.\n"
+			"# These are YOUR OWN developer credentials; they are not included with NBUI.\n"
+			"# Request developer access in the ScreenScraper forum:\n"
+			"# https://www.screenscraper.fr/forumsujets.php?frub=12\n"
+			"devid=\n"
+			"devpassword=\n"
+			"softname=NBUI-Scraper\n"
+			"\n"
+			"# Optional: your own ScreenScraper account raises the request limit.\n"
+			"ssid=\n"
+			"sspassword=\n",
+			file);
+	}
 	fclose(file);
 }
 
@@ -506,6 +535,10 @@ static void draw_status_line(int y) {
 		cred = "Credentials: INCOMPLETE";
 		cred_color = NEO_color(NEO_YELLOW);
 	}
+	else if (credentials_status == CREDENTIALS_BUILTIN) {
+		cred = "Credentials: BUILT-IN";
+		cred_color = NEO_color(NEO_GREEN);
+	}
 
 	NEO_text(screen, font.label, wifi, SCALE1(PADDING), y, screen->w / 2, wifi_color, -1);
 	NEO_text(screen, font.label, cred, screen->w / 2, y, screen->w / 2 - SCALE1(PADDING), cred_color, 1);
@@ -565,6 +598,53 @@ static void draw_main(void) {
 	NEO_blitButtonGroup((char*[]){ "B","BACK", "Y","SETUP", "A","SCRAPE", NULL }, 1, screen, 1);
 }
 
+#if SC_HAS_BUILTIN_CREDENTIALS
+static void draw_setup(void) {
+	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
+	int pad = SCALE1(PADDING);
+	int hardware_w = NEO_blitHardwareGroup(screen, 0);
+	NEO_header(screen, "SCRAPER", "SETUP", screen->w - pad - hardware_w - SCALE1(12));
+
+	TTF_Font* body = font.label;
+	TTF_Font* section = font.neoSmall;
+	int body_h = TTF_FontHeight(body);
+	int section_h = TTF_FontHeight(section);
+	int y = pad + NEO_HEADER_H + SCALE1(4);
+	draw_status_line(y);
+	y += TTF_FontHeight(font.label) + SCALE1(4);
+
+	int body_w = screen->w - pad * 2;
+	int inset = pad + SCALE1(10);
+
+	NEO_text(screen, font.neoBold,
+		credentials_status == CREDENTIALS_OK ? "Your developer credentials are set." : "App credentials are built in.",
+		pad, y, body_w, NEO_color(NEO_INK), -1);
+	y += TTF_FontHeight(font.neoBold) + SCALE1(4);
+	NEO_text(screen, body,
+		credentials_status == CREDENTIALS_OK ? "Built-in app credentials remain as a fallback." : "No developer keys are needed.",
+		pad, y, body_w, NEO_color(NEO_INK_SOFT), -1);
+	y += body_h + SCALE1(8);
+
+	NEO_text(screen, section, "OPTIONAL: FASTER SCRAPING", pad, y, body_w, NEO_color(NEO_YELLOW), -1);
+	y += section_h + SCALE1(2);
+	NEO_text(screen, body, "Add your own ScreenScraper account in:", pad, y, body_w, NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(2);
+	NEO_text(screen, body, "/.userdata/shared/screenscraper.txt", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(2);
+	NEO_text(screen, body, "Hidden folder; enable hidden files.", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK_SOFT), -1);
+	y += body_h + SCALE1(8);
+
+	NEO_text(screen, section, "ADD", pad, y, body_w, NEO_color(NEO_YELLOW), -1);
+	y += section_h + SCALE1(2);
+	NEO_text(screen, body, "ssid=...", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(2);
+	NEO_text(screen, body, "sspassword=...", inset, y, body_w - SCALE1(10), NEO_color(NEO_INK), -1);
+	y += body_h + SCALE1(8);
+	NEO_text(screen, body, "devid/devpassword are optional overrides.", pad, y, body_w, NEO_color(NEO_INK_SOFT), -1);
+
+	NEO_blitButtonGroup((char*[]){ "B","BACK", "A","RETRY", NULL }, 1, screen, 1);
+}
+#else
 static void draw_setup(void) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
@@ -610,6 +690,7 @@ static void draw_setup(void) {
 
 	NEO_blitButtonGroup((char*[]){ "B","BACK", "A","RETRY", NULL }, 1, screen, 1);
 }
+#endif
 
 static void draw_running(void) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
@@ -752,7 +833,7 @@ int main(int argc, char** argv) {
 			if (PAD_justPressed(BTN_A)) {
 				ensure_credentials_template();
 				credentials_status = credentials_state();
-				if (credentials_status == CREDENTIALS_OK) {
+				if (credentials_status == CREDENTIALS_OK || credentials_status == CREDENTIALS_BUILTIN) {
 					set_notice("");
 					state = UI_MAIN;
 				}

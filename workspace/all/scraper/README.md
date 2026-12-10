@@ -47,25 +47,51 @@ match writes a small `not_found` sidecar so it is not retried on every run.
 
 ## Credentials
 
-NBUI does **not** include or embed ScreenScraper developer credentials. Each
-user must request their own developer access from ScreenScraper.
+ScreenScraper uses two credential pairs:
 
-The first launch of **Tools → Scraper** creates
-`/.userdata/shared/screenscraper.txt` as an empty template. The `.userdata`
-folder is hidden in Finder and Explorer, so enable hidden files or open the
-card over adb. Fill the file in on the SD card:
+- `devid`/`devpassword` identify the **application** (`NBUI-Scraper`).
+- `ssid`/`sspassword` identify an optional **user** account and raise limits.
+
+### Release builds
+
+Official NBUI release builds compile in the application's developer pair. The
+Scraper shows `Credentials: BUILT-IN` and works out of the box at the basic
+rate. Users can add their own account in `/.userdata/shared/screenscraper.txt`
+for a higher request limit.
+
+The developer pair is injected at build time from a gitignored
+`workspace/all/scraper/credentials.env`:
+
+```text
+SCREENSCRAPER_DEVID=...
+SCREENSCRAPER_DEVPASSWORD=...
+SCREENSCRAPER_SOFTNAME=NBUI-Scraper
+```
+
+`gen_credentials_header.py` turns that into `sc_builtin.h`; the values never
+appear on the compiler command line or in build logs. Both files are
+gitignored. In CI, the release workflow writes `credentials.env` from the
+`SCREENSCRAPER_DEVID` and `SCREENSCRAPER_DEVPASSWORD` repository secrets.
+
+### Source builds without app credentials
+
+Without `credentials.env`, the build requires each user to supply their own
+developer credentials. The first launch of **Tools → Scraper** creates
+`/.userdata/shared/screenscraper.txt` as a template. The `.userdata` folder is
+hidden in Finder and Explorer, so enable hidden files or open the card over
+adb. The file looks like this:
 
 ```text
 devid=...
 devpassword=...
-softname=NBUI
+softname=NBUI-Scraper
 
 # Optional: a personal ScreenScraper account raises the request rate.
 ssid=...
 sspassword=...
 ```
 
-To get the values:
+To get the developer values:
 
 1. Create a free ScreenScraper account if you want the higher rate limit.
 2. Request developer API access in the ScreenScraper forum:

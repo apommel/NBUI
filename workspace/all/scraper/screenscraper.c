@@ -11,6 +11,7 @@
 
 #define JSMN_HEADER
 #include "jsmn.h"
+#include "sc_builtin.h"
 
 #define SC_API_URL "https://api.screenscraper.fr/api2/jeuInfos.php"
 
@@ -443,7 +444,7 @@ static void unquote(char* text) {
 int SC_load_credentials(const char* path, SC_Credentials* creds) {
 	if (!creds) return -1;
 	memset(creds, 0, sizeof(*creds));
-	copy_text(creds->softname, sizeof(creds->softname), "NBUI");
+	copy_text(creds->softname, sizeof(creds->softname), SC_BUILTIN_SOFTNAME);
 
 	if (path && path[0]) {
 		FILE* file = fopen(path, "r");
@@ -482,7 +483,9 @@ int SC_load_credentials(const char* path, SC_Credentials* creds) {
 	if (!creds->devpassword[0]) read_env_value("SCREENSCRAPER_DEVPASSWORD", creds->devpassword, sizeof(creds->devpassword));
 	if (!creds->ssid[0]) read_env_value("SCREENSCRAPER_SSID", creds->ssid, sizeof(creds->ssid));
 	if (!creds->sspassword[0]) read_env_value("SCREENSCRAPER_SSPASSWORD", creds->sspassword, sizeof(creds->sspassword));
-	if (!creds->softname[0]) copy_text(creds->softname, sizeof(creds->softname), "NBUI");
+	if (!creds->devid[0]) copy_text(creds->devid, sizeof(creds->devid), SC_BUILTIN_DEVID);
+	if (!creds->devpassword[0]) copy_text(creds->devpassword, sizeof(creds->devpassword), SC_BUILTIN_DEVPASSWORD);
+	if (!creds->softname[0]) copy_text(creds->softname, sizeof(creds->softname), SC_BUILTIN_SOFTNAME);
 
 	return (creds->devid[0] && creds->devpassword[0]) ? 0 : -1;
 }
