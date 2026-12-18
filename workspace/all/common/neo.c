@@ -346,7 +346,7 @@ static void neo_indicator(SDL_Surface* dst, int show_setting, int x, int y, int 
 	}
 }
 
-int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
+int NEO_blitHardwareGroupEx(SDL_Surface* dst, int show_setting, int show_clock) {
 	int pad = SCALE1(PADDING);
 	int h = NEO_HW_H;
 	int border = neo_border();
@@ -364,7 +364,6 @@ int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	int show_wifi = WIFI_enabled();
 	int show_bt = PLAT_btIsConnected();
 	int show_audio = GetAudioSink() != AUDIO_SINK_DEFAULT;
-	int show_clock = CFG_getShowClock();
 	int gap = SCALE1(5);
 	int inner = SCALE1(6);
 	int battery_w = neo_battery_w();
@@ -415,6 +414,10 @@ int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	}
 	neo_battery(dst, cx, y + (h - neo_battery_h()) / 2);
 	return w;
+}
+
+int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
+	return NEO_blitHardwareGroupEx(dst, show_setting, CFG_getShowClock());
 }
 
 static int neo_badge_width(const char* button, int h) {

@@ -87,6 +87,9 @@ int NEO_lerp(int a, int b, float t);
 void NEO_tint_background(SDL_Surface* surface, uint32_t scrim, int alpha);
 
 // Shared chrome used by NextUI and the Settings/Tools UI.
+// The Ex variant lets clock-like tools omit the status-pill clock so the
+// screen doesn't repeat the time.
+int NEO_blitHardwareGroupEx(SDL_Surface* dst, int show_setting, int show_clock);
 int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting);
 void NEO_blitHardwareHints(SDL_Surface* dst, int show_setting);
 int NEO_blitButtonGroup(char** pairs, int primary, SDL_Surface* dst, int align_right);

@@ -13,6 +13,7 @@ launcher.
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
+- Block clock composition: `workspace/all/block/block.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
