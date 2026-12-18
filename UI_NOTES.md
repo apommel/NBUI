@@ -20,6 +20,7 @@ launcher.
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
 - Battery composition: `workspace/all/battery/battery.c`
 - Block clock composition: `workspace/all/block/block.c`
+- Scraper composition: `workspace/all/scraperui/scraperui.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
@@ -28,8 +29,6 @@ launcher.
   runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Block,
   Battery, the in-game pause menus, notifications and screen transitions all
   follow without per-screen theme code.
-  the in-game pause menus, notifications and screen transitions all follow
-  without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
   dark blue-gray canvas, warm off-white ink and bright accent cards. Selected
   rows, headers and badges switch to a dedicated dark accent ink so yellow,
@@ -205,6 +204,26 @@ dashboard:
   toward 4H / right toward 16H, and `B` exits. Empty history shows an
   in-chart message instead of a blank plot. Brightness/volume hints use
   `NEO_blitHardwareHints` while a hardware setting is being adjusted.
+
+## Scraper
+
+`Scraper.pak` uses the shared Neo chrome and components throughout. The main
+screen shows Wi-Fi and credential status as `NEO_tag`s above the system list.
+
+While scraping, the screen becomes a game list at main-menu text size
+(`font.neo` rows, `NEO_ROW_H`): the active game is the yellow selected card,
+finished games above it are plain ink, upcoming games below are dimmed with
+`NEO_color_mix`, and the list scrolls to keep the active game centered except
+near the start or end. Under the list, a paper progress card holds two
+`NEO_progress` bars: the current game's progress/percentage and the overall
+`x of y done` count. The finished screen uses four `NEO_stat_card` tiles
+(Matched, Not Found, Skipped, Errors) and a summary card with the target name
+and overall bar.
+
+`scraper.elf --events` emits the plan and progress lines consumed by the UI:
+`@@plan`, `@@item`, `@@progress` (including streamed download bytes through
+`SC_download`), `@@done`, `@@summary` and `@@error`. The HTML/human CLI output
+is unchanged.
 
 ## UpdaterNB
 

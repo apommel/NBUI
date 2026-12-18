@@ -109,12 +109,18 @@ passed with `--credentials`.
 ## Usage
 
 On the Brick, launch **Tools → Scraper**. The tool lists the ROM folders on
-the card, shows Wi-Fi and credential status, and streams the backend's progress
-into a Neo-styled screen. Counts include disc descriptors inside game folders,
-so folder-based PlayStation and Dreamcast libraries appear alongside cartridge
-systems. Choose **All systems** or one system, press A, and press B to stop a
-running scrape. Press **Y** at any time for the on-device credential setup
-screen.
+the card, shows Wi-Fi and credential tags, and turns into a live game list
+while scraping: the current game is highlighted in yellow, finished games are
+shown in black above, upcoming games are dimmed below, and two progress bars
+show the current game's progress and the overall `x of y done` count. The
+finished screen summarizes matched, not-found, skipped and error counts.
+Counts include disc descriptors inside game folders, so folder-based
+PlayStation and Dreamcast libraries appear alongside cartridge systems.
+Choose **All systems** or one system, press A, and press B to stop a running
+scrape. Press **Y** at any time for the on-device credential setup screen.
+
+The backend accepts `--events` to emit structured `@@` progress lines for the
+UI; `SC_download` streams byte progress while downloading support artwork.
 
 The same backend can still be run over adb:
 

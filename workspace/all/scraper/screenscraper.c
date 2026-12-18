@@ -3,10 +3,14 @@
 #include "http.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define JSMN_HEADER
@@ -635,7 +639,30 @@ int SC_lookup(const SC_Credentials* creds, int system_id, const char* rom_name,
 	return 0;
 }
 
-int SC_download(const char* url, const char* dest, char* error, size_t error_size) {
+static void parse_download_headers(const char* path, int* status, size_t* content_length) {
+	*status = 0;
+	*content_length = 0;
+	FILE* file = fopen(path, "r");
+	if (!file) return;
+	char line[512];
+	while (fgets(line, sizeof(line), file)) {
+		if (!strncmp(line, "HTTP/", 5)) {
+			char* space = strchr(line, ' ');
+			*status = space ? atoi(space + 1) : 0;
+			*content_length = 0;
+		}
+		else if (!strncasecmp(line, "Content-Length:", 15)) {
+			const char* value = line + 15;
+			while (*value == ' ' || *value == '\t') value++;
+			unsigned long long parsed = strtoull(value, NULL, 10);
+			if (parsed <= (unsigned long long)SIZE_MAX) *content_length = (size_t)parsed;
+		}
+	}
+	fclose(file);
+}
+
+int SC_download(const char* url, const char* dest, SC_DownloadProgress progress, void* userdata,
+	char* error, size_t error_size) {
 	if (error && error_size) error[0] = '\0';
 	if (!url || !url[0] || !dest || !dest[0]) {
 		if (error) snprintf(error, error_size, "invalid download target");
@@ -662,35 +689,78 @@ int SC_download(const char* url, const char* dest, char* error, size_t error_siz
 	}
 	safe_url[used] = '\0';
 
-	HTTP_Response* response = HTTP_get(safe_url);
-	if (!response) {
+	char temp_path[1024];
+	char header_path[1024];
+	snprintf(temp_path, sizeof(temp_path), "%s.tmp", dest);
+	snprintf(header_path, sizeof(header_path), "%s.tmp.hdr", dest);
+	unlink(temp_path);
+	unlink(header_path);
+
+	char user_agent[256];
+	HTTP_getUserAgent(user_agent, sizeof(user_agent));
+
+	pid_t pid = fork();
+	if (pid < 0) {
 		if (error) snprintf(error, error_size, "could not start download");
 		return -1;
 	}
-	if (response->http_status != 200 || !response->data || response->size == 0) {
-		if (error) snprintf(error, error_size, "download returned HTTP %d", response->http_status);
-		HTTP_freeResponse(response);
-		return -1;
+	if (pid == 0) {
+		int devnull = open("/dev/null", O_WRONLY);
+		if (devnull >= 0) {
+			dup2(devnull, STDOUT_FILENO);
+			dup2(devnull, STDERR_FILENO);
+			if (devnull > 2) close(devnull);
+		}
+		execlp("curl", "curl", "-s", "-S", "-k", "-L",
+			"--connect-timeout", "30", "-m", "60",
+			"-A", user_agent,
+			"-D", header_path,
+			"-o", temp_path,
+			safe_url, (char*)NULL);
+		_exit(127);
 	}
 
-	char temp_path[1024];
-	snprintf(temp_path, sizeof(temp_path), "%s.tmp", dest);
-	FILE* file = fopen(temp_path, "wb");
-	if (!file) {
-		if (error) snprintf(error, error_size, "could not create download file");
-		HTTP_freeResponse(response);
-		return -1;
-	}
-	size_t expected = response->size;
-	size_t written = fwrite(response->data, 1, expected, file);
-	int close_result = fclose(file);
-	HTTP_freeResponse(response);
+	int child_status = 0;
+	int status_code = 0;
+	size_t content_length = 0;
+	size_t last_reported = (size_t)-1;
+	for (;;) {
+		parse_download_headers(header_path, &status_code, &content_length);
+		struct stat st;
+		size_t received = 0;
+		if (stat(temp_path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0)
+			received = (size_t)st.st_size;
+		if (progress && (received != last_reported || received == content_length)) {
+			last_reported = received;
+			progress(received, content_length, userdata);
+		}
 
-	if (written != expected || close_result != 0) {
+		pid_t result = waitpid(pid, &child_status, WNOHANG);
+		if (result == pid) break;
+		if (result < 0 && errno != EINTR) break;
+		usleep(100000);
+	}
+
+	parse_download_headers(header_path, &status_code, &content_length);
+	unlink(header_path);
+	int curl_ok = WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0;
+	struct stat final_stat;
+	size_t final_size = 0;
+	if (stat(temp_path, &final_stat) == 0 && S_ISREG(final_stat.st_mode) && final_stat.st_size > 0)
+		final_size = (size_t)final_stat.st_size;
+	if (!curl_ok || status_code != 200 || final_size == 0) {
 		unlink(temp_path);
-		if (error) snprintf(error, error_size, "could not write download file");
+		if (error) {
+			if (status_code > 0 && status_code != 200)
+				snprintf(error, error_size, "download returned HTTP %d", status_code);
+			else if (status_code == 0)
+				snprintf(error, error_size, "could not start download");
+			else
+				snprintf(error, error_size, "could not write download file");
+		}
 		return -1;
 	}
+	if (progress) progress(final_size, content_length ? content_length : final_size, userdata);
 	if (rename(temp_path, dest) != 0) {
 		unlink(temp_path);
 		if (error) snprintf(error, error_size, "could not finalize download");

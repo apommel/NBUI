@@ -82,6 +82,7 @@ typedef struct {
 	int no_media;
 	int dry_run;
 	int verbose;
+	int events;
 	int limit;
 	const char* system_filter;
 	const char* credentials_path;
@@ -103,6 +104,55 @@ typedef struct {
 	Options options;
 	Stats stats;
 } ScrapeContext;
+
+typedef struct {
+	char* path;
+	char folder[SC_PATH_MAX];
+	int system_id;
+} ScrapeItem;
+
+typedef struct {
+	ScrapeItem* items;
+	int count;
+	int capacity;
+} ScrapePlan;
+
+static void emit_progress(const ScrapeContext* context, int index, int percent, const char* stage) {
+	if (!context->options.events) return;
+	if (percent < 0) percent = 0;
+	else if (percent > 100) percent = 100;
+	printf("@@progress %d %d %s\n", index, percent, stage ? stage : "");
+}
+
+static void emit_done(const ScrapeContext* context, int index, const char* result) {
+	if (!context->options.events) return;
+	printf("@@done %d %s\n", index, result ? result : "error");
+}
+
+static void plan_push(ScrapePlan* plan, const char* path, const ScrapeContext* context) {
+	if (plan->count >= plan->capacity) {
+		int capacity = plan->capacity ? plan->capacity * 2 : 64;
+		ScrapeItem* items = realloc(plan->items, sizeof(ScrapeItem) * (size_t)capacity);
+		if (!items) return;
+		plan->items = items;
+		plan->capacity = capacity;
+	}
+	ScrapeItem* item = &plan->items[plan->count];
+	memset(item, 0, sizeof(*item));
+	item->path = strdup(path);
+	if (!item->path) return;
+	snprintf(item->folder, sizeof(item->folder), "%s", context->folder);
+	item->system_id = context->system_id;
+	plan->count++;
+}
+
+static void plan_free(ScrapePlan* plan) {
+	for (int i = 0; i < plan->count; i++) free(plan->items[i].path);
+	free(plan->items);
+	plan->items = NULL;
+	plan->count = 0;
+	plan->capacity = 0;
+}
 
 static void lowercase(char* text) {
 	for (char* p = text; p && *p; p++) *p = (char)tolower((unsigned char)*p);
@@ -545,10 +595,36 @@ static int png_file_valid(const char* path) {
 	return read == sizeof(header) && memcmp(header, signature, sizeof(signature)) == 0;
 }
 
+typedef struct {
+	ScrapeContext* context;
+	int index;
+	int item;
+	int count;
+	int start_percent;
+	int end_percent;
+	int last_percent;
+} SupportProgress;
+
+static void support_download_progress(size_t received, size_t total, void* userdata) {
+	SupportProgress* progress = (SupportProgress*)userdata;
+	int percent = progress->start_percent;
+	if (total > 0) {
+		long long span = progress->end_percent - progress->start_percent;
+		percent = progress->start_percent + (int)(span * (long long)received / (long long)total);
+	}
+	if (percent > progress->end_percent) percent = progress->end_percent;
+	if (percent == progress->last_percent) return;
+	progress->last_percent = percent;
+	char stage[64];
+	snprintf(stage, sizeof(stage), "Downloading %d/%d", progress->item, progress->count);
+	emit_progress(progress->context, progress->index, percent, stage);
+}
+
 static int download_support_images(ScrapeContext* context, const char* directory,
-		const char* base, const SC_Game* game, char** media_files, int max_files) {
+		const char* base, const SC_Game* game, char** media_files, int max_files, int game_index) {
 	int downloaded = 0;
 	int single = game->media_count == 1;
+	int total_media = game->media_count > 0 ? game->media_count : 1;
 	for (int i = 0; i < game->media_count && i < max_files; i++) {
 		const SC_Media* media = &game->media[i];
 		if (media->format[0] && strcasecmp(media->format, "png") != 0) {
@@ -567,21 +643,39 @@ static int download_support_images(ScrapeContext* context, const char* directory
 		}
 		char destination[SC_PATH_MAX];
 		snprintf(destination, sizeof(destination), "%s/%s", directory, filename);
+		int start_percent = 45 + i * 40 / total_media;
+		int end_percent = 45 + (i + 1) * 40 / total_media;
+		char stage[64];
+		snprintf(stage, sizeof(stage), "Downloading %d/%d", i + 1, total_media);
+		emit_progress(context, game_index, start_percent, stage);
+		SupportProgress progress = {
+			.context = context,
+			.index = game_index,
+			.item = i + 1,
+			.count = total_media,
+			.start_percent = start_percent,
+			.end_percent = end_percent,
+			.last_percent = start_percent,
+		};
 		char error[256];
-		if (SC_download(media->url, destination, error, sizeof(error)) != 0) {
+		if (SC_download(media->url, destination, support_download_progress, &progress,
+				error, sizeof(error)) != 0) {
 			printf("  support %d: %s\n", i + 1, error);
 			context->stats.errors++;
+			emit_progress(context, game_index, end_percent, stage);
 			continue;
 		}
 		if (!png_file_valid(destination)) {
 			unlink(destination);
 			printf("  support %d: downloaded file was not a PNG\n", i + 1);
 			context->stats.errors++;
+			emit_progress(context, game_index, end_percent, stage);
 			continue;
 		}
 		media_files[i] = strdup(filename);
 		downloaded++;
 		context->stats.images++;
+		emit_progress(context, game_index, end_percent, stage);
 		if (context->options.verbose) printf("  support %d -> %s\n", i + 1, filename);
 	}
 	return downloaded;
@@ -591,9 +685,10 @@ static void report_not_found(const ScrapeContext* context, const char* path) {
 	printf("  not found: %s\n", baseName(path));
 }
 
-static void scrape_file(ScrapeContext* context, const char* path) {
+static void scrape_file(ScrapeContext* context, const char* path, int index) {
 	if (context->options.limit > 0 && context->stats.scanned >= context->options.limit) return;
 	context->stats.scanned++;
+	emit_progress(context, index, 2, "Preparing");
 
 	char directory[SC_PATH_MAX];
 	char copy[SC_PATH_MAX];
@@ -614,6 +709,8 @@ static void scrape_file(ScrapeContext* context, const char* path) {
 	if (ensure_media_dir(directory, media_dir, sizeof(media_dir)) != 0) {
 		printf("  error: cannot create .media in %s\n", directory);
 		context->stats.errors++;
+		emit_progress(context, index, 100, "Error");
+		emit_done(context, index, "error");
 		return;
 	}
 
@@ -624,11 +721,15 @@ static void scrape_file(ScrapeContext* context, const char* path) {
 				has_support_image(media_dir, base))) {
 		context->stats.skipped++;
 		if (context->options.verbose) printf("  skip: %s\n", filename);
+		emit_progress(context, index, 100, "Already scraped");
+		emit_done(context, index, "skipped");
 		return;
 	}
 
 	if (context->options.dry_run) {
 		printf("  would scrape: %s\n", filename);
+		emit_progress(context, index, 100, "Dry run");
+		emit_done(context, index, "skipped");
 		return;
 	}
 
@@ -642,6 +743,7 @@ static void scrape_file(ScrapeContext* context, const char* path) {
 	char sha1[48] = {0};
 	int hashed = 0;
 	if (should_hash(ext) && size > 0 && size <= SC_HASH_LIMIT) {
+		emit_progress(context, index, 10, "Hashing ROM");
 		if (context->options.verbose) printf("  hashing %s\n", filename);
 		if (hash_file(path, crc, md5, sha1) == 0) hashed = 1;
 	}
@@ -654,6 +756,7 @@ static void scrape_file(ScrapeContext* context, const char* path) {
 	SC_Game game;
 	memset(&game, 0, sizeof(game));
 	char error[256];
+	emit_progress(context, index, 25, "Looking up game");
 	printf("scraping %s\n", path);
 	int result = SC_lookup(&context->credentials, context->system_id, filename,
 		lookup_size, hashed ? crc : NULL, hashed ? md5 : NULL, hashed ? sha1 : NULL,
@@ -662,6 +765,8 @@ static void scrape_file(ScrapeContext* context, const char* path) {
 	if (result < 0) {
 		printf("  error: %s\n", error);
 		context->stats.errors++;
+		emit_progress(context, index, 100, "Error");
+		emit_done(context, index, "error");
 		return;
 	}
 	if (result == 1) {
@@ -669,34 +774,47 @@ static void scrape_file(ScrapeContext* context, const char* path) {
 			NULL, NULL, 0, "not_found");
 		report_not_found(context, path);
 		context->stats.not_found++;
+		emit_progress(context, index, 100, "Not found");
+		emit_done(context, index, "not_found");
 		return;
 	}
 
 	if (game.title[0]) printf("  matched: %s (%d)\n", game.title, game.game_id);
 	else printf("  matched: game %d\n", game.game_id);
+	emit_progress(context, index, 42, "Matched");
 
 	char* media_files[SC_MAX_MEDIA];
 	memset(media_files, 0, sizeof(media_files));
 	int downloaded = 0;
 	if (!context->options.no_media && game.media_count > 0) {
-		downloaded = download_support_images(context, media_dir, base, &game, media_files, SC_MAX_MEDIA);
+		emit_progress(context, index, 45, "Downloading artwork");
+		downloaded = download_support_images(context, media_dir, base, &game, media_files, SC_MAX_MEDIA, index);
 	}
 	else if (game.media_count == 0) {
 		printf("  no support-2D media in response\n");
+		emit_progress(context, index, 80, "No artwork");
+	}
+	else {
+		emit_progress(context, index, 80, "Metadata only");
 	}
 
+	emit_progress(context, index, 88, "Saving metadata");
+	int metadata_failed = 0;
 	if (write_metadata(media_dir, base, context, path, size, crc, md5, sha1,
 			&game, (const char* const*)media_files, game.media_count, "matched") != 0) {
 		printf("  error: could not write metadata\n");
 		context->stats.errors++;
+		metadata_failed = 1;
 	}
 
 	for (int i = 0; i < SC_MAX_MEDIA; i++) free(media_files[i]);
 	context->stats.matched++;
+	emit_progress(context, index, 100, metadata_failed ? "Metadata error" : "Done");
+	emit_done(context, index, metadata_failed ? "error" : "matched");
 	(void)downloaded;
 }
 
-static void scan_directory(ScrapeContext* context, const char* directory) {
+static void collect_directory(ScrapeContext* context, const char* directory, ScrapePlan* plan) {
 	DIR* dir = opendir(directory);
 	if (!dir) return;
 
@@ -710,16 +828,16 @@ static void scan_directory(ScrapeContext* context, const char* directory) {
 		struct stat st;
 		if (stat(path, &st) != 0) continue;
 		if (S_ISDIR(st.st_mode)) {
-			scan_directory(context, path);
+			collect_directory(context, path, plan);
 			continue;
 		}
 		if (!S_ISREG(st.st_mode)) continue;
 		if (!is_rom_candidate(directory, entry->d_name, has_m3u)) continue;
-		if (context->options.limit > 0 && context->stats.scanned >= context->options.limit) {
+		if (context->options.limit > 0 && plan->count >= context->options.limit) {
 			closedir(dir);
 			return;
 		}
-		scrape_file(context, path);
+		plan_push(plan, path, context);
 	}
 	closedir(dir);
 }
@@ -733,6 +851,7 @@ static void print_usage(const char* program) {
 	printf("  --limit <n>               stop after n ROMs\n");
 	printf("  --credentials <path>      ScreenScraper credentials file\n");
 	printf("  --verbose                 show hashes and image names\n");
+	printf("  --events                  emit structured progress lines for the UI\n");
 	printf("\nThe credentials file overrides any built-in app credentials.\n");
 	printf("If this build has no app credentials, request your own developer\n");
 	printf("credentials in the ScreenScraper forum:\n");
@@ -760,6 +879,7 @@ int main(int argc, char** argv) {
 		else if (!strcmp(argv[i], "--no-media")) options.no_media = 1;
 		else if (!strcmp(argv[i], "--dry-run")) options.dry_run = 1;
 		else if (!strcmp(argv[i], "--verbose")) options.verbose = 1;
+		else if (!strcmp(argv[i], "--events")) options.events = 1;
 		else if (!strcmp(argv[i], "--system") && i + 1 < argc) options.system_filter = argv[++i];
 		else if (!strcmp(argv[i], "--credentials") && i + 1 < argc) options.credentials_path = argv[++i];
 		else if (!strcmp(argv[i], "--limit") && i + 1 < argc) options.limit = atoi(argv[++i]);
@@ -775,15 +895,19 @@ int main(int argc, char** argv) {
 	context.options = options;
 	if (SC_load_credentials(options.credentials_path, &context.credentials) != 0) {
 		fprintf(stderr, "ScreenScraper credentials not found or incomplete: %s\n", options.credentials_path);
+		if (options.events) printf("@@error credentials missing\n");
 		if (!options.dry_run) return 1;
 	}
 
 	DIR* roms = opendir(ROMS_PATH);
 	if (!roms) {
 		fprintf(stderr, "cannot open %s\n", ROMS_PATH);
+		if (options.events) printf("@@error cannot open Roms folder\n");
 		return 1;
 	}
 
+	ScrapePlan plan;
+	memset(&plan, 0, sizeof(plan));
 	struct dirent* entry;
 	while ((entry = readdir(roms)) != NULL) {
 		if (entry->d_name[0] == '.') continue;
@@ -802,12 +926,32 @@ int main(int argc, char** argv) {
 		snprintf(context.folder, sizeof(context.folder), "%s", entry->d_name);
 		context.system_id = system_id;
 		if (options.verbose) printf("system: %s -> ScreenScraper %d\n", entry->d_name, system_id);
-		scan_directory(&context, folder_path);
+		collect_directory(&context, folder_path, &plan);
 	}
 	closedir(roms);
+
+	if (options.events) {
+		printf("@@plan %d\n", plan.count);
+		for (int i = 0; i < plan.count; i++) {
+			printf("@@item %d %s\n", i + 1, plan.items[i].path);
+		}
+	}
+
+	for (int i = 0; i < plan.count; i++) {
+		ScrapeItem* item = &plan.items[i];
+		snprintf(context.folder, sizeof(context.folder), "%s", item->folder);
+		context.system_id = item->system_id;
+		scrape_file(&context, item->path, i + 1);
+	}
+	plan_free(&plan);
 
 	printf("\nSummary: scanned %d, matched %d, not found %d, skipped %d, images %d, errors %d\n",
 		context.stats.scanned, context.stats.matched, context.stats.not_found,
 		context.stats.skipped, context.stats.images, context.stats.errors);
+	if (options.events) {
+		printf("@@summary %d %d %d %d %d %d\n",
+			context.stats.scanned, context.stats.matched, context.stats.not_found,
+			context.stats.skipped, context.stats.images, context.stats.errors);
+	}
 	return context.stats.errors ? 1 : 0;
 }
