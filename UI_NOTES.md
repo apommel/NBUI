@@ -10,6 +10,8 @@ launcher.
 - Palette, geometry, rounded primitives: `workspace/all/common/neo.h` / `neo.c`
 - Shared chrome: `NEO_header`, `NEO_blitHardwareGroup`, `NEO_blitButtonGroup`,
   `NEO_message`
+- Shared components: `NEO_tag`, `NEO_clock_face_*`, `NEO_border_width`,
+  `NEO_shadow_offset`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
@@ -48,6 +50,7 @@ The Neo fonts are loaded once in `GFX_loadSystemFont` as `font.neo`,
 
 - Cards: 12px radius, 3px ink border, 6px hard shadow.
 - Chips/badges: 6px radius.
+- Flat accent tags use `NEO_tag`: 6px radius, shared border, accent-ink label.
 - Header: 90px tall; hardware pill: 72px tall; hints: 72px tall.
 - List row: 78px tall; six rows are visible on the Brick. Unselected rows are
   flat text with no separators or floating accent bar; the selected row is the
