@@ -2,7 +2,8 @@
 //
 // The screen is deliberately calm: one oversized paper card, one minute tick,
 // and a handful of ink-and-accent details. Keeping the idle loop off the 60fps
-// path makes it comfortable to leave open on a desk.
+// path makes it comfortable to leave open on a desk. Every color comes from
+// the shared Neo palette, so Block follows the system Dark mode setting.
 
 #include <ctype.h>
 #include <stdio.h>
@@ -103,8 +104,9 @@ static int draw_chip(SDL_Surface* dst, TTF_Font* font, const char* label,
 	int w = chip_width(font, label);
 	NEO_round_card_flat(dst, (SDL_Rect){x, y, w, h}, fill,
 		MAX(3, SCALE1(1)), NEO_RADIUS_SM);
+	// Accent fills keep dark ink in both themes so the chips stay readable.
 	NEO_text(dst, font, label, x, y + (h - TTF_FontHeight(font)) / 2,
-		w, NEO_color(NEO_INK), 0);
+		w, NEO_color(NEO_ACCENT_INK), 0);
 	return w;
 }
 

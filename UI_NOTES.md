@@ -19,9 +19,9 @@ launcher.
 ## Themes
 
 - Settings > Appearance > **Dark mode** switches the shared Neo palette at
-  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, the
-  in-game pause menus, notifications and screen transitions all follow without
-  per-screen theme code.
+  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Block,
+  the in-game pause menus, notifications and screen transitions all follow
+  without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
   dark blue-gray canvas, warm off-white ink and bright accent cards. Selected
   rows, headers and badges switch to a dedicated dark accent ink so yellow,
