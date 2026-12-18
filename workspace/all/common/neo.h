@@ -48,6 +48,7 @@ enum {
 
 uint32_t NEO_color(int role);
 SDL_Color NEO_sdl_color(int role);
+uint32_t NEO_color_mix(uint32_t a, uint32_t b, float t);
 
 // Opaque primitive. Safe on RGB565 and ARGB8888 surfaces.
 void NEO_fill(SDL_Surface* dst, SDL_Rect r, uint32_t rgba);
@@ -70,6 +71,27 @@ void NEO_text_shadow(SDL_Surface* dst, TTF_Font* font, const char* text,
 	int x, int y, int w, uint32_t rgba, int align, int shadow);
 void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 	const char* label, uint32_t fill, uint32_t text, int border, int shadow);
+
+// Progress bar: rounded track with a Neo border/shadow and an inset fill.
+// percent is clamped to 0..100; fill is a palette/RGBA colour.
+void NEO_progress(SDL_Surface* dst, SDL_Rect r, int percent, uint32_t fill);
+
+// Auto-sized rounded label chip. Returns the chip width.
+int NEO_chip_width(TTF_Font* font, const char* label, int h);
+int NEO_chip(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill, uint32_t text);
+
+// Paper stat card with an accent label chip, a large value and either a
+// caption or a progress bar (progress -1 = caption, 0..100 = bar).
+typedef struct {
+	const char* label;
+	const char* value;
+	const char* caption;
+	uint32_t accent;
+	int progress;
+	uint32_t progress_fill;
+} NEO_StatCard;
+void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card);
 
 // Optional cached background overlay. Currently disabled and returns NULL;
 // callers already skip the blit when there is no background.

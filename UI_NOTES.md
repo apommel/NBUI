@@ -10,17 +10,22 @@ launcher.
 - Palette, geometry, rounded primitives: `workspace/all/common/neo.h` / `neo.c`
 - Shared chrome: `NEO_header`, `NEO_blitHardwareGroup`, `NEO_blitButtonGroup`,
   `NEO_message`
+- Shared components: `NEO_progress` (rounded progress bar with hard shadow,
+  used by the updater overlay and Battery), `NEO_chip` (auto-sized label chip),
+  `NEO_stat_card` (accent chip + large value + caption/progress bar), and
+  `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
+- Battery composition: `workspace/all/battery/battery.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
 
 - Settings > Appearance > **Dark mode** switches the shared Neo palette at
-  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, the
-  in-game pause menus, notifications and screen transitions all follow without
-  per-screen theme code.
+  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Battery,
+  the in-game pause menus, notifications and screen transitions all follow
+  without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
   dark blue-gray canvas, warm off-white ink and bright accent cards. Selected
   rows, headers and badges switch to a dedicated dark accent ink so yellow,
@@ -172,6 +177,28 @@ For true colours:
 ```sh
 convert raw.png -separate -swap 0,2 -combine corrected.png
 ```
+
+## Battery
+
+`Battery.pak` is the Neo redesign of the battery monitor. It keeps the original
+functionality (history graph, zoom, page scrolling, current level, time since
+charge, remaining charge estimate and longest session) and lays it out as a
+dashboard:
+
+- Header with the shared `TOOLS / BATTERY` title card, hardware pill and a
+  charge-state chip (`CHARGING` in green or `ON BATTERY` in lilac).
+- Four `NEO_stat_card` tiles: Current (with a `NEO_progress` level bar colored
+  by threshold/charging state), Since Charge / Charging For, Remaining (dashed
+  estimate while charging, shown only with enough charging history), and
+  Longest.
+- A full-width usage card with the range title, `4H` / `8H` / `16H` zoom chips,
+  a Discharge (blue) / Charge (green) legend, y-axis percentages, relative
+  x-axis labels, and the logged curve with tinted area fill. The graph is
+  read from `batmon`'s `battery_logs.sqlite` and refreshes while open.
+- `L/R` pages back through older history, `L1/R1` zooms between 4, 8 and 16
+  hours, and `B` exits. Empty history shows an in-chart message instead of a
+  blank plot. Brightness/volume hints use `NEO_blitHardwareHints` while a
+  hardware setting is being adjusted.
 
 ## UpdaterNB
 

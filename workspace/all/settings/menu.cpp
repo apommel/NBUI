@@ -1067,11 +1067,7 @@ static void drawOverlayLocal(SDL_Surface* screen) {
         int barX = card.x + textPad;
         int barY = MIN(y + progressGap, card.y + cardH - textPad - barH);
 
-        NEO_card(screen, (SDL_Rect){barX, barY, barW, barH}, NEO_color(NEO_BG), MAX(3, SCALE1(1)), MAX(4, SCALE1(2)));
-        int inset = MAX(3, SCALE1(1)) + SCALE1(2);
-        int fillW = (barW - inset * 2) * overlayProgress / 100;
-        if (fillW > 0)
-            NEO_round_fill(screen, (SDL_Rect){barX + inset, barY + inset, fillW, barH - inset * 2}, SCALE1(2), NEO_color(NEO_YELLOW));
+        NEO_progress(screen, (SDL_Rect){barX, barY, barW, barH}, overlayProgress, NEO_color(NEO_YELLOW));
 
         NEO_text(screen, overlayFont, pct, barX + barW + barGap, barY + (barH - pctH) / 2, pctW, NEO_color(NEO_INK), 1);
     }

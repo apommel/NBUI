@@ -72,6 +72,22 @@ SDL_Color NEO_sdl_color(int role) {
 	return out;
 }
 
+uint32_t NEO_color_mix(uint32_t a, uint32_t b, float t) {
+	if (t <= 0.0f) return a;
+	if (t >= 1.0f) return b;
+	float inv = 1.0f - t;
+	uint32_t out = 0;
+	for (int shift = 0; shift < 32; shift += 8) {
+		int ca = (a >> shift) & 0xff;
+		int cb = (b >> shift) & 0xff;
+		int c = (int)(ca * inv + cb * t + 0.5f);
+		if (c < 0) c = 0;
+		else if (c > 255) c = 255;
+		out |= ((uint32_t)c) << shift;
+	}
+	return out;
+}
+
 void NEO_fill(SDL_Surface* dst, SDL_Rect r, uint32_t rgba) {
 	if (!dst || r.w <= 0 || r.h <= 0) return;
 	SDL_Color c = NEO_sdl_color(NEO_INK);
@@ -211,6 +227,47 @@ void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 	NEO_text(dst, font, label, r.x, ty, r.w, text, 0);
 }
 
+void NEO_progress(SDL_Surface* dst, SDL_Rect r, int percent, uint32_t fill) {
+	if (!dst || r.w <= 0 || r.h <= 0) return;
+	if (percent < 0) percent = 0;
+	if (percent > 100) percent = 100;
+	int border = MAX(3, SCALE1(1));
+	int shadow = MAX(4, SCALE1(2));
+	int inset = border + SCALE1(2);
+	int inner_w = r.w - inset * 2;
+	int inner_h = r.h - inset * 2;
+	if (inner_w < 0) inner_w = 0;
+	if (inner_h <= 0) {
+		// Short bars keep a slimmer inset so the fill stays visible.
+		inset = border + MAX(1, SCALE1(1) / 2);
+		inner_w = MAX(0, r.w - inset * 2);
+		inner_h = MAX(0, r.h - inset * 2);
+	}
+	NEO_card(dst, r, NEO_color(NEO_BG), border, shadow);
+	int fill_w = inner_w * percent / 100;
+	if (fill_w > 0 && inner_h > 0) {
+		int radius = MIN(SCALE1(2), inner_h / 2);
+		NEO_round_fill(dst, (SDL_Rect){r.x + inset, r.y + inset, fill_w, inner_h}, radius, fill);
+	}
+}
+
+int NEO_chip_width(TTF_Font* font, const char* label, int h) {
+	int pad = SCALE1(6);
+	int text_w = NEO_text_width(font, label ? label : "");
+	int w = text_w + pad * 2;
+	return w < h ? h : w;
+}
+
+int NEO_chip(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill, uint32_t text) {
+	int w = NEO_chip_width(font, label, h);
+	int border = MAX(3, SCALE1(1));
+	NEO_round_card_flat(dst, (SDL_Rect){x, y, w, h}, fill, border, NEO_RADIUS_SM);
+	int ty = y + (h - TTF_FontHeight(font)) / 2;
+	NEO_text(dst, font, label ? label : "", x, ty, w, text, 0);
+	return w;
+}
+
 float NEO_ease_out_cubic(float t) {
 	if (t <= 0) return 0;
 	if (t >= 1) return 1;
@@ -294,7 +351,7 @@ static void neo_battery(SDL_Surface* dst, int x, int y) {
 	NEO_round_fill(dst, (SDL_Rect){x + bw + SCALE1(1), y + bh / 3, SCALE1(2), bh / 3}, SCALE1(1), neo_ink());
 	SDL_Rect fill = {x + b + SCALE1(1), y + b + SCALE1(1), (bw - (b + SCALE1(1)) * 2) * level / 100, bh - (b + SCALE1(1)) * 2};
 	if (fill.w > 0 && fill.h > 0) {
-		uint32_t c = PWR_isOnline() ? NEO_color(NEO_CYAN) : (level <= 15 ? NEO_color(NEO_RED) : (level <= 40 ? NEO_color(NEO_YELLOW) : NEO_color(NEO_GREEN)));
+		uint32_t c = PWR_isCharging() ? NEO_color(NEO_CYAN) : (level <= 15 ? NEO_color(NEO_RED) : (level <= 40 ? NEO_color(NEO_YELLOW) : NEO_color(NEO_GREEN)));
 		// Follow the inner rounded edge, not the outer body radius.
 		NEO_round_fill(dst, fill, SCALE1(1), c);
 	}
@@ -515,4 +572,41 @@ void NEO_message(SDL_Surface* dst, const char* msg, SDL_Rect area) {
 	SDL_Rect card = {area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h};
 	NEO_card(dst, card, neo_paper(), neo_border(), neo_shadow());
 	NEO_text(dst, font.large, msg, card.x, card.y + (card.h - TTF_FontHeight(font.large)) / 2, card.w, neo_ink(), 0);
+}
+
+void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card) {
+	if (!dst || !card) return;
+	int border = neo_border();
+	int shadow = neo_shadow();
+	int pad = SCALE1(4);
+	int chip_h = SCALE1(11);
+	NEO_card(dst, r, neo_paper(), border, shadow);
+	int inner_w = MAX(0, r.w - pad * 2);
+	if (card->label && *card->label) {
+		NEO_chip(dst, font.label, card->label, r.x + pad, r.y + pad, chip_h,
+			card->accent, neo_accent_ink());
+	}
+
+	int bottom_h = 0;
+	if (card->progress >= 0) bottom_h = SCALE1(10);
+	else if (card->caption && *card->caption) bottom_h = TTF_FontHeight(font.label);
+	int bottom_y = r.y + r.h - pad - bottom_h;
+	int value_top = r.y + pad + chip_h + SCALE1(2);
+	int value_bottom = bottom_y - SCALE1(1);
+	if (card->value && *card->value) {
+		char fitted[128];
+		GFX_truncateText(font.display, card->value, fitted, inner_w, 0);
+		int vh = TTF_FontHeight(font.display);
+		int vy = value_top + (value_bottom - value_top - vh) / 2;
+		if (vy < value_top) vy = value_top;
+		NEO_text(dst, font.display, fitted, r.x + pad, vy, inner_w, neo_ink(), -1);
+	}
+	if (card->progress >= 0) {
+		NEO_progress(dst, (SDL_Rect){r.x + pad, bottom_y, inner_w, bottom_h}, card->progress, card->progress_fill);
+	}
+	else if (card->caption && *card->caption) {
+		char fitted[128];
+		GFX_truncateText(font.label, card->caption, fitted, inner_w, 0);
+		NEO_text(dst, font.label, fitted, r.x + pad, bottom_y, inner_w, NEO_color(NEO_INK_SOFT), -1);
+	}
 }
