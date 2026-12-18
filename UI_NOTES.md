@@ -225,6 +225,11 @@ and overall bar.
 `SC_download`), `@@done`, `@@summary` and `@@error`. The HTML/human CLI output
 is unchanged.
 
+Press **X** on the main screen for **Clear cache**, which opens a confirmation
+card and then removes every `.media` folder under `Roms` (metadata and support
+artwork) without touching ROMs or credentials. The finished screen uses only
+**A OK**, which returns to the main screen instead of closing the app.
+
 ## UpdaterNB
 
 `UpdaterNB` is not a separate UI. The pak runs the Settings binary with

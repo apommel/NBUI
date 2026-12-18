@@ -113,7 +113,10 @@ the card, shows Wi-Fi and credential tags, and turns into a live game list
 while scraping: the current game is highlighted in yellow, finished games are
 shown in black above, upcoming games are dimmed below, and two progress bars
 show the current game's progress and the overall `x of y done` count. The
-finished screen summarizes matched, not-found, skipped and error counts.
+finished screen summarizes matched, not-found, skipped and error counts and
+returns to the main screen with **A OK**. Press **X** on the main screen to
+clear the scraped cache: after confirming, every `.media` folder under `Roms`
+(metadata and support artwork) is removed while ROMs and credentials stay.
 Counts include disc descriptors inside game folders, so folder-based
 PlayStation and Dreamcast libraries appear alongside cartridge systems.
 Choose **All systems** or one system, press A, and press B to stop a running

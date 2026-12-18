@@ -50,6 +50,7 @@ typedef struct {
 
 typedef enum {
 	UI_MAIN,
+	UI_CONFIRM,
 	UI_SETUP,
 	UI_RUNNING,
 	UI_DONE,
@@ -63,6 +64,7 @@ static int scroll;
 static UiState state = UI_MAIN;
 
 static char notice[256];
+static int notice_ok;
 static char last_target_label[200];
 static char line_buffer[2048];
 static int line_length;
@@ -92,6 +94,12 @@ static int child_exit_code;
 static int child_reaped;
 
 static void set_notice(const char* text) {
+	notice_ok = 0;
+	snprintf(notice, sizeof(notice), "%s", text ? text : "");
+}
+
+static void set_notice_ok(const char* text) {
+	notice_ok = 1;
 	snprintf(notice, sizeof(notice), "%s", text ? text : "");
 }
 
@@ -393,6 +401,77 @@ static void load_targets(void) {
 	if (target_count > 1) qsort(&targets[1], (size_t)target_count - 1, sizeof(ScrapeTarget), compare_targets);
 }
 
+static int cache_clear_failed = 0;
+
+static int remove_cache_tree(const char* path) {
+	struct stat st;
+	if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+	DIR* dir = opendir(path);
+	if (!dir) return -1;
+	int failed = 0;
+	struct dirent* entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+		char child[1024];
+		snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+		struct stat child_st;
+		if (lstat(child, &child_st) != 0) continue;
+		if (S_ISDIR(child_st.st_mode)) {
+			if (remove_cache_tree(child) != 0) failed = 1;
+		}
+		else if (unlink(child) != 0) {
+			failed = 1;
+		}
+	}
+	closedir(dir);
+	if (rmdir(path) != 0) failed = 1;
+	return failed ? -1 : 0;
+}
+
+static int clear_cache_in(const char* directory) {
+	DIR* dir = opendir(directory);
+	if (!dir) return 0;
+	int removed = 0;
+	struct dirent* entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+		char path[1024];
+		snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name);
+		struct stat st;
+		if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+		if (!strcmp(entry->d_name, ".media")) {
+			if (remove_cache_tree(path) == 0) removed++;
+			else cache_clear_failed = 1;
+		}
+		else {
+			removed += clear_cache_in(path);
+		}
+	}
+	closedir(dir);
+	return removed;
+}
+
+static void clear_scraper_cache(void) {
+	cache_clear_failed = 0;
+	int removed = clear_cache_in(ROMS_PATH);
+	if (cache_clear_failed) {
+		set_notice("Could not clear all scraper cache folders.");
+	}
+	else if (removed > 0) {
+		char msg[128];
+		snprintf(msg, sizeof(msg), "Scraper cache cleared (%d %s).",
+			removed, removed == 1 ? "folder" : "folders");
+		set_notice_ok(msg);
+	}
+	else {
+		set_notice_ok("Scraper cache was already empty.");
+	}
+	load_targets();
+	if (selected >= target_count) selected = target_count > 0 ? target_count - 1 : 0;
+	if (selected < 0) selected = 0;
+	scroll = 0;
+}
+
 static void reset_scrape_state(void) {
 	free(games);
 	games = NULL;
@@ -689,7 +768,7 @@ static void draw_status_tags(int x, int y) {
 	NEO_tag(screen, font.label, cred, x, y, h, fill);
 }
 
-static void draw_main(void) {
+static void draw_main(int show_hints) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
 	int hardware_w = NEO_blitHardwareGroup(screen, 0);
@@ -742,9 +821,53 @@ static void draw_main(void) {
 	if (warning) {
 		char fitted[256];
 		fit_text(font.label, warning, fitted, screen->w - pad * 2);
-		NEO_text(screen, font.label, fitted, pad, notice_y, 0, NEO_color(NEO_RED), -1);
+		uint32_t color = notice[0] && notice_ok ? NEO_color(NEO_GREEN) : NEO_color(NEO_RED);
+		NEO_text(screen, font.label, fitted, pad, notice_y, 0, color, -1);
 	}
-	NEO_blitButtonGroup((char*[]){ "B","BACK", "Y","SETUP", "A","SCRAPE", NULL }, 1, screen, 1);
+	if (show_hints) {
+		NEO_blitButtonGroup((char*[]){ "X","CLEAR CACHE", NULL }, 0, screen, 0);
+		NEO_blitButtonGroup((char*[]){ "B","BACK", "Y","SETUP", "A","SCRAPE", NULL }, 1, screen, 1);
+	}
+}
+
+static void draw_clear_confirm(void) {
+	draw_main(0);
+	NEO_fill_alpha(screen, (SDL_Rect){0, 0, screen->w, screen->h}, 0x00000088);
+	int pad = SCALE1(PADDING);
+	int inner = SCALE1(5);
+	int card_w = MIN(screen->w - pad * 2, SCALE1(190));
+	int tag_h = SCALE1(11);
+	int title_h = TTF_FontHeight(font.neoBold);
+	int body_h = TTF_FontHeight(font.label);
+	int line_gap = SCALE1(2);
+	const char* lines[] = {
+		"Removes every .media folder under Roms:",
+		"all scraped metadata and support artwork.",
+		"Your ROMs and credentials are kept.",
+		"Scrape again to rebuild from scratch."
+	};
+	int line_count = 4;
+	int content_h = tag_h + SCALE1(3) + title_h + SCALE1(3) +
+		line_count * body_h + (line_count - 1) * line_gap;
+	int card_h = content_h + inner * 2;
+	SDL_Rect card = {(screen->w - card_w) / 2, (screen->h - card_h) / 2, card_w, card_h};
+	NEO_card(screen, card, NEO_color(NEO_PAPER), NEO_border_width(), NEO_shadow_offset());
+	int x = card.x + inner;
+	int y = card.y + inner;
+	int inner_w = card.w - inner * 2;
+	NEO_tag(screen, font.label, "CLEAR CACHE", x, y, tag_h, NEO_color(NEO_ORANGE));
+	y += tag_h + SCALE1(3);
+	char fitted[256];
+	fit_text(font.neoBold, "Remove all scraped data?", fitted, inner_w);
+	NEO_text(screen, font.neoBold, fitted, x, y, 0, NEO_color(NEO_INK), -1);
+	y += title_h + SCALE1(3);
+	for (int i = 0; i < line_count; i++) {
+		fit_text(font.label, lines[i], fitted, inner_w);
+		uint32_t color = i < 2 ? NEO_color(NEO_INK) : NEO_color(NEO_INK_SOFT);
+		NEO_text(screen, font.label, fitted, x, y, 0, color, -1);
+		y += body_h + line_gap;
+	}
+	NEO_blitButtonGroup((char*[]){ "B","CANCEL", "A","CLEAR", NULL }, 1, screen, 1);
 }
 
 #if SC_HAS_BUILTIN_CREDENTIALS
@@ -1060,7 +1183,7 @@ static void draw_done(void) {
 	NEO_text(screen, font.label, overall, x + inner_w, label_y, 0, NEO_color(NEO_INK), 1);
 	NEO_progress(screen, (SDL_Rect){x, bar_y, inner_w, bar_h}, percent, NEO_color(NEO_GREEN));
 
-	NEO_blitButtonGroup((char*[]){ "B","BACK", "A","OK", NULL }, 1, screen, 1);
+	NEO_blitButtonGroup((char*[]){ "A","OK", NULL }, 1, screen, 1);
 }
 
 int main(int argc, char** argv) {
@@ -1133,10 +1256,27 @@ int main(int argc, char** argv) {
 				set_notice("");
 				state = UI_SETUP;
 			}
+			else if (PAD_justPressed(BTN_X)) {
+				set_notice("");
+				state = UI_CONFIRM;
+			}
 			else if (PAD_justPressed(BTN_B)) {
 				quit = 1;
 			}
-			draw_main();
+			if (state == UI_MAIN) draw_main(1);
+			else if (state == UI_CONFIRM) draw_clear_confirm();
+		}
+		else if (state == UI_CONFIRM) {
+			if (PAD_justPressed(BTN_A)) {
+				clear_scraper_cache();
+				state = UI_MAIN;
+			}
+			else if (PAD_justPressed(BTN_B)) {
+				set_notice("");
+				state = UI_MAIN;
+			}
+			if (state == UI_CONFIRM) draw_clear_confirm();
+			else draw_main(1);
 		}
 		else if (state == UI_SETUP) {
 			if (PAD_justPressed(BTN_A)) {
@@ -1168,13 +1308,10 @@ int main(int argc, char** argv) {
 			draw_running();
 		}
 		else {
-			if (PAD_justPressed(BTN_A)) {
+			if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) {
 				state = UI_MAIN;
 				set_notice("");
 				reset_scrape_state();
-			}
-			else if (PAD_justPressed(BTN_B)) {
-				quit = 1;
 			}
 			if (state == UI_DONE) draw_done();
 		}
