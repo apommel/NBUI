@@ -10,7 +10,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-PLATFORMS=${PLATFORMS:-"tg5040 tg5050 h700"}
+PLATFORMS=${PLATFORMS:-"tg5040 tg5050 h700 my355"}
 PAK_NAME=UpdaterNB
 DEST_DIR="build/BASE"
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/updaternb-pak.XXXXXX")

@@ -7,7 +7,7 @@
   "repo_url": "https://github.com/radther/NBUI",
   "release_filename": "UpdaterNB.pakz",
   "platforms": [
-    "tg5040", "tg5050", "h700"
+    "tg5040", "tg5050", "h700", "my355"
   ],
   "changelog": {
     "0.2.0": "Rebuilt on the shared Neo menu UI with base and full update options.",
