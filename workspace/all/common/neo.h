@@ -1,6 +1,9 @@
 #ifndef __NEO_H__
 #define __NEO_H__
 
+#include <stddef.h>
+#include <time.h>
+
 #include "sdl.h"
 #include "defines.h"
 
@@ -49,6 +52,11 @@ enum {
 uint32_t NEO_color(int role);
 SDL_Color NEO_sdl_color(int role);
 
+// Shared card/tag geometry so callers don't repeat the Neo border/shadow
+// measurements.
+int NEO_border_width(void);
+int NEO_shadow_offset(void);
+
 // Opaque primitive. Safe on RGB565 and ARGB8888 surfaces.
 void NEO_fill(SDL_Surface* dst, SDL_Rect r, uint32_t rgba);
 void NEO_fill_alpha(SDL_Surface* dst, SDL_Rect r, uint32_t rgba);
@@ -71,6 +79,25 @@ void NEO_text_shadow(SDL_Surface* dst, TTF_Font* font, const char* text,
 void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 	const char* label, uint32_t fill, uint32_t text, int border, int shadow);
 
+// Compact flat accent tag: 6px radius, shared border, accent-ink label.
+// Returns the drawn width so callers can stack or align tags.
+int NEO_tag_width(TTF_Font* font, const char* label);
+int NEO_tag(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill);
+
+// Large clock face using the system display font. The face fits itself to the
+// supplied box and owns its custom-sized font until NEO_clock_face_quit.
+typedef struct {
+	TTF_Font* font;
+	int owned;
+} NEO_ClockFace;
+
+void NEO_clock_format(char* out, size_t size, const struct tm* tm, int use24);
+void NEO_clock_face_init(NEO_ClockFace* face, int preferred_px, int max_w, int max_h);
+void NEO_clock_face_quit(NEO_ClockFace* face);
+void NEO_clock_face_draw(SDL_Surface* dst, const NEO_ClockFace* face,
+	const char* text, SDL_Rect area, uint32_t rgba);
+
 // Optional cached background overlay. Currently disabled and returns NULL;
 // callers already skip the blit when there is no background.
 SDL_Surface* NEO_make_background(int w, int h);
@@ -87,6 +114,9 @@ int NEO_lerp(int a, int b, float t);
 void NEO_tint_background(SDL_Surface* surface, uint32_t scrim, int alpha);
 
 // Shared chrome used by NextUI and the Settings/Tools UI.
+// The Ex variant lets clock-like tools omit the status-pill clock so the
+// screen doesn't repeat the time.
+int NEO_blitHardwareGroupEx(SDL_Surface* dst, int show_setting, int show_clock);
 int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting);
 void NEO_blitHardwareHints(SDL_Surface* dst, int show_setting);
 int NEO_blitButtonGroup(char** pairs, int primary, SDL_Surface* dst, int align_right);

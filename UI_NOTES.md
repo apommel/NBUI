@@ -10,17 +10,20 @@ launcher.
 - Palette, geometry, rounded primitives: `workspace/all/common/neo.h` / `neo.c`
 - Shared chrome: `NEO_header`, `NEO_blitHardwareGroup`, `NEO_blitButtonGroup`,
   `NEO_message`
+- Shared components: `NEO_tag`, `NEO_clock_face_*`, `NEO_border_width`,
+  `NEO_shadow_offset`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
+- Block clock composition: `workspace/all/block/block.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
 
 - Settings > Appearance > **Dark mode** switches the shared Neo palette at
-  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, the
-  in-game pause menus, notifications and screen transitions all follow without
-  per-screen theme code.
+  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Block,
+  the in-game pause menus, notifications and screen transitions all follow
+  without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
   dark blue-gray canvas, warm off-white ink and bright accent cards. Selected
   rows, headers and badges switch to a dedicated dark accent ink so yellow,
@@ -47,6 +50,7 @@ The Neo fonts are loaded once in `GFX_loadSystemFont` as `font.neo`,
 
 - Cards: 12px radius, 3px ink border, 6px hard shadow.
 - Chips/badges: 6px radius.
+- Flat accent tags use `NEO_tag`: 6px radius, shared border, accent-ink label.
 - Header: 90px tall; hardware pill: 72px tall; hints: 72px tall.
 - List row: 78px tall; six rows are visible on the Brick. Unselected rows are
   flat text with no separators or floating accent bar; the selected row is the

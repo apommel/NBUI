@@ -272,8 +272,95 @@ void NEO_tint_background(SDL_Surface* surface, uint32_t scrim, int alpha) {
 #include <msettings.h>
 #include <string.h>
 
-static int neo_border(void) { return MAX(3, SCALE1(1)); }
-static int neo_shadow(void) { return MAX(5, SCALE1(2)); }
+int NEO_border_width(void) { return MAX(3, SCALE1(1)); }
+int NEO_shadow_offset(void) { return MAX(5, SCALE1(2)); }
+
+int NEO_tag_width(TTF_Font* font, const char* label) {
+	return NEO_text_width(font, label) + SCALE1(12);
+}
+
+int NEO_tag(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill) {
+	if (!dst || !font || !label) return 0;
+	int w = NEO_tag_width(font, label);
+	NEO_round_card_flat(dst, (SDL_Rect){x, y, w, h}, fill,
+		NEO_border_width(), NEO_RADIUS_SM);
+	// Accent fills keep dark ink in both themes so tags stay readable.
+	NEO_text(dst, font, label, x, y + (h - TTF_FontHeight(font)) / 2,
+		w, NEO_color(NEO_ACCENT_INK), 0);
+	return w;
+}
+
+void NEO_clock_format(char* out, size_t size, const struct tm* tm, int use24) {
+	if (!out || size == 0) return;
+	if (!tm) {
+		out[0] = '\0';
+		return;
+	}
+	if (use24) {
+		snprintf(out, size, "%02d:%02d", tm->tm_hour, tm->tm_min);
+	}
+	else {
+		int hour = tm->tm_hour % 12;
+		if (hour == 0) hour = 12;
+		snprintf(out, size, "%d:%02d", hour, tm->tm_min);
+	}
+}
+
+static TTF_Font* neo_clock_font(int px, int* owned) {
+	char path[MAX_PATH];
+	snprintf(path, sizeof(path), "%s/font-display.ttf", RES_PATH);
+	TTF_Font* f = TTF_OpenFont(path, px);
+	*owned = f ? 1 : 0;
+	return f ? f : font.display;
+}
+
+void NEO_clock_face_init(NEO_ClockFace* face, int preferred_px, int max_w, int max_h) {
+	if (!face) return;
+	face->font = NULL;
+	face->owned = 0;
+	if (preferred_px < SCALE1(12)) preferred_px = SCALE1(12);
+	if (max_w < 1) max_w = 1;
+	if (max_h < 1) max_h = 1;
+
+	face->font = neo_clock_font(preferred_px, &face->owned);
+	if (!face->font || !face->owned) return;
+
+	// Archivo Black has a tall line box. Fit both dimensions, shrinking the
+	// display face when the clock box is width- or height-constrained.
+	int px = preferred_px;
+	for (int i = 0; i < 4; i++) {
+		int line_h = TTF_FontHeight(face->font);
+		int sample_w = NEO_text_width(face->font, "88:88");
+		if (line_h <= max_h && sample_w <= max_w) break;
+		int by_w = sample_w > max_w ? px * max_w / sample_w : px;
+		int by_h = line_h > max_h ? px * max_h / line_h : px;
+		int next = MIN(by_w, by_h) - 2;
+		if (next < SCALE1(12)) next = SCALE1(12);
+		if (next >= px) next = px - 2;
+		if (next < SCALE1(10)) break;
+		TTF_CloseFont(face->font);
+		px = next;
+		face->font = neo_clock_font(px, &face->owned);
+		if (!face->font || !face->owned) break;
+	}
+}
+
+void NEO_clock_face_quit(NEO_ClockFace* face) {
+	if (!face) return;
+	if (face->owned && face->font) TTF_CloseFont(face->font);
+	face->font = NULL;
+	face->owned = 0;
+}
+
+void NEO_clock_face_draw(SDL_Surface* dst, const NEO_ClockFace* face,
+	const char* text, SDL_Rect area, uint32_t rgba) {
+	if (!dst || !face || !face->font || !text) return;
+	int line_h = TTF_FontHeight(face->font);
+	int y = area.y + (area.h - line_h) / 2;
+	NEO_text(dst, face->font, text, area.x, y, area.w, rgba, 0);
+}
+
 static int neo_pad(void) { return SCALE1(8); }
 static uint32_t neo_ink(void) { return NEO_color(NEO_INK); }
 static uint32_t neo_paper(void) { return NEO_color(NEO_PAPER); }
@@ -306,8 +393,8 @@ static void neo_battery(SDL_Surface* dst, int x, int y) {
 }
 
 static void neo_indicator(SDL_Surface* dst, int show_setting, int x, int y, int w, int h) {
-	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), neo_border(), neo_shadow());
-	int b = neo_border();
+	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), NEO_border_width(), NEO_shadow_offset());
+	int b = NEO_border_width();
 	int pad = SCALE1(7);
 	int icon = SCALE1(PILL_SIZE) - pad * 2;
 	int value = 0, vmin = 0, vmax = 1;
@@ -346,11 +433,11 @@ static void neo_indicator(SDL_Surface* dst, int show_setting, int x, int y, int 
 	}
 }
 
-int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
+int NEO_blitHardwareGroupEx(SDL_Surface* dst, int show_setting, int show_clock) {
 	int pad = SCALE1(PADDING);
 	int h = NEO_HW_H;
-	int border = neo_border();
-	int shadow = neo_shadow();
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
 
 	if (show_setting) {
 		int w = SCALE1(PILL_SIZE + SETTINGS_WIDTH + 10 + 4);
@@ -364,7 +451,6 @@ int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	int show_wifi = WIFI_enabled();
 	int show_bt = PLAT_btIsConnected();
 	int show_audio = GetAudioSink() != AUDIO_SINK_DEFAULT;
-	int show_clock = CFG_getShowClock();
 	int gap = SCALE1(5);
 	int inner = SCALE1(6);
 	int battery_w = neo_battery_w();
@@ -417,6 +503,10 @@ int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	return w;
 }
 
+int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
+	return NEO_blitHardwareGroupEx(dst, show_setting, CFG_getShowClock());
+}
+
 static int neo_badge_width(const char* button, int h) {
 	int pad = SCALE1(3);
 	int badge_h = h - pad * 2;
@@ -430,10 +520,10 @@ static int neo_chip_width(const char* hint, const char* button, int h) {
 }
 
 static void neo_chip(SDL_Surface* dst, int x, int y, int w, int h, const char* hint, const char* button) {
-	int border = neo_border();
+	int border = NEO_border_width();
 	int pad = SCALE1(3);
 	int gap = SCALE1(5);
-	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), border, neo_shadow());
+	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), border, NEO_shadow_offset());
 	int badge_w = neo_badge_width(button, h);
 	int badge_h = h - pad * 2;
 	int bx = x + pad;
@@ -485,8 +575,8 @@ void NEO_blitHardwareHints(SDL_Surface* dst, int show_setting) {
 void NEO_header(SDL_Surface* dst, const char* kicker, const char* title, int max_right) {
 	int pad = SCALE1(PADDING);
 	int h = NEO_HEADER_H;
-	int border = neo_border();
-	int shadow = neo_shadow();
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
 	int x = pad;
 	int inner = SCALE1(5);
 	int maxw = max_right - x;
@@ -513,6 +603,6 @@ void NEO_message(SDL_Surface* dst, const char* msg, SDL_Rect area) {
 	int w = MIN(area.w - SCALE1(80), SCALE1(520));
 	int h = SCALE1(40);
 	SDL_Rect card = {area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h};
-	NEO_card(dst, card, neo_paper(), neo_border(), neo_shadow());
+	NEO_card(dst, card, neo_paper(), NEO_border_width(), NEO_shadow_offset());
 	NEO_text(dst, font.large, msg, card.x, card.y + (card.h - TTF_FontHeight(font.large)) / 2, card.w, neo_ink(), 0);
 }
