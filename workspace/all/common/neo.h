@@ -105,6 +105,12 @@ typedef struct {
 } NEO_StatCard;
 void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card);
 
+// Selectable editor field tile: paper card with an accent label tag and a big
+// centered value. selected uses the yellow selector card and accent ink; the
+// label tag switches to a paper sticker so it stays readable on yellow.
+void NEO_value_card(SDL_Surface* dst, SDL_Rect r, const char* label, const char* value,
+	int selected, uint32_t accent, TTF_Font* value_font);
+
 // Large clock face using the system display font. The face fits itself to the
 // supplied box and owns its custom-sized font until NEO_clock_face_quit.
 typedef struct {

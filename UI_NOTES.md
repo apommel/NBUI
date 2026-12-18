@@ -13,13 +13,15 @@ launcher.
 - Shared components: `NEO_tag` / `NEO_tag_colored`, `NEO_clock_face_*`,
   `NEO_border_width`, `NEO_shadow_offset`, `NEO_progress` (rounded progress
   bar with hard shadow, used by the updater overlay and Battery),
-  `NEO_stat_card` (accent tag + large value + caption/progress bar), and
+  `NEO_stat_card` (accent tag + large value + caption/progress bar),
+  `NEO_value_card` (selectable editor tile with tag + big value), and
   `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
 - Battery composition: `workspace/all/battery/battery.c`
 - Block clock composition: `workspace/all/block/block.c`
+- Clock editor composition: `workspace/all/clock/clock.c`
 - Scraper composition: `workspace/all/scraperui/scraperui.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
@@ -204,6 +206,22 @@ dashboard:
   toward 4H / right toward 16H, and `B` exits. Empty history shows an
   in-chart message instead of a blank plot. Brightness/volume hints use
   `NEO_blitHardwareHints` while a hardware setting is being adjusted.
+
+## Clock
+
+`Clock.pak` is the Neo date/time editor (separate from the quiet `Block` clock
+display). It keeps the original field editing and validation: `LEFT/RIGHT`
+moves across Year, Month, Day, Hour, Minute, Second and (in 12-hour mode)
+AM/PM; `UP/DOWN` adjusts the selected value; `SELECT` toggles 12H/24H and
+persists `USERDATA_PATH/show_24hour`; `A` sets the system clock and exits; `B`
+cancels.
+
+The layout is two tall rows of selectable `NEO_value_card` tiles: three DATE
+cards (lilac tags) and three or four TIME cards (cyan tags, orange AM/PM),
+with the selected field using the yellow selector card and a paper label
+sticker. The header hardware pill omits the clock and the gap carries a
+`12H` / `24H` mode tag. Values use the larger `NEO_ClockFace` display font
+from the shared library.
 
 ## Scraper
 

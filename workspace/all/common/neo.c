@@ -688,3 +688,36 @@ void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card) {
 		NEO_text(dst, font.label, fitted, r.x + pad, bottom_y, inner_w, NEO_color(NEO_INK_SOFT), -1);
 	}
 }
+
+void NEO_value_card(SDL_Surface* dst, SDL_Rect r, const char* label, const char* value,
+	int selected, uint32_t accent, TTF_Font* value_font) {
+	if (!dst) return;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	int pad = SCALE1(4);
+	int tag_h = SCALE1(11);
+	uint32_t fill = NEO_color(selected ? NEO_ROLE_SELECT : NEO_ROLE_SURFACE);
+	uint32_t ink = NEO_color(selected ? NEO_ACCENT_INK : NEO_ROLE_TEXT);
+	NEO_card(dst, r, fill, border, shadow);
+	int inner_w = MAX(0, r.w - pad * 2);
+	if (label && *label) {
+		if (selected) {
+			NEO_tag_colored(dst, font.label, label, r.x + pad, r.y + pad, tag_h,
+				NEO_color(NEO_ROLE_SURFACE), NEO_color(NEO_ROLE_TEXT));
+		}
+		else {
+			NEO_tag(dst, font.label, label, r.x + pad, r.y + pad, tag_h, accent);
+		}
+	}
+	TTF_Font* face = value_font ? value_font : font.display;
+	if (value && *value) {
+		char fitted[128];
+		GFX_truncateText(face, value, fitted, inner_w, 0);
+		int top = r.y + pad + (label && *label ? tag_h : 0);
+		int area_h = r.y + r.h - pad - top;
+		int vh = TTF_FontHeight(face);
+		int vy = top + (area_h - vh) / 2;
+		if (vy < top) vy = top;
+		NEO_text(dst, face, fitted, r.x, vy, r.w, ink, 0);
+	}
+}
