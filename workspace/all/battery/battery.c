@@ -245,15 +245,13 @@ static void draw_legend_item(SDL_Surface* dst, const char* label, uint32_t color
 	int sw = SCALE1(6);
 	int gap = SCALE1(2);
 	NEO_round_card_flat(dst, (SDL_Rect){x, y + (h - sw) / 2, sw, sw}, color,
-		MAX(2, SCALE1(1)), MAX(2, SCALE1(1)));
+		NEO_border_width(), MAX(2, SCALE1(1)));
 	int ty = y + (h - TTF_FontHeight(font.label)) / 2;
 	NEO_text(dst, font.label, label, x + sw + gap, ty, 0, NEO_color(NEO_INK_SOFT), -1);
 }
 
 static void draw_screen(SDL_Surface* dst, int show_setting) {
 	int pad = SCALE1(PADDING);
-	int border = MAX(3, SCALE1(1));
-	int shadow = MAX(5, SCALE1(2));
 	int inner = SCALE1(5);
 
 	NEO_fill(dst, (SDL_Rect){0, 0, dst->w, dst->h}, NEO_color(NEO_BG));
@@ -261,20 +259,19 @@ static void draw_screen(SDL_Surface* dst, int show_setting) {
 	int hw = NEO_blitHardwareGroup(dst, show_setting);
 	NEO_header(dst, "TOOLS / BATTERY", "BATTERY", dst->w - pad - hw - SCALE1(12));
 
-	// Charge-state chip in the gap between the header and the hardware pill.
+	// Charge-state tag in the gap between the header and the hardware pill.
 	{
 		const char* status = current_charging ? "CHARGING" : "ON BATTERY";
-		int chip_h = SCALE1(12);
-		int chip_w = NEO_chip_width(font.label, status, chip_h);
+		int tag_h = SCALE1(12);
+		int tag_w = NEO_tag_width(font.label, status);
 		int header_right = pad + SCALE1(150);
 		int hardware_left = dst->w - pad - hw;
 		int gap = hardware_left - header_right;
-		if (gap > chip_w + SCALE1(8)) {
-			int chip_x = header_right + (gap - chip_w) / 2;
-			int chip_y = pad + (NEO_HEADER_H - chip_h) / 2;
-			NEO_chip(dst, font.label, status, chip_x, chip_y, chip_h,
-				current_charging ? NEO_color(NEO_GREEN) : NEO_color(NEO_LILAC),
-				NEO_color(NEO_ACCENT_INK));
+		if (gap > tag_w + SCALE1(8)) {
+			int tag_x = header_right + (gap - tag_w) / 2;
+			int tag_y = pad + (NEO_HEADER_H - tag_h) / 2;
+			NEO_tag(dst, font.label, status, tag_x, tag_y, tag_h,
+				current_charging ? NEO_color(NEO_GREEN) : NEO_color(NEO_LILAC));
 		}
 	}
 
@@ -368,7 +365,7 @@ static void draw_screen(SDL_Surface* dst, int show_setting) {
 	int chart_y = content_top + stat_h + gap;
 	int chart_h = content_bottom - chart_y;
 	SDL_Rect chart = {content_x, chart_y, content_w, chart_h};
-	NEO_card(dst, chart, NEO_color(NEO_PAPER), border, shadow);
+	NEO_card(dst, chart, NEO_color(NEO_PAPER), NEO_border_width(), NEO_shadow_offset());
 
 	int title_x = chart.x + inner;
 	int top_y = chart.y + inner;
@@ -383,24 +380,28 @@ static void draw_screen(SDL_Surface* dst, int show_setting) {
 	NEO_text(dst, font.label, "BATTERY USAGE", title_x, top_y, 0, NEO_color(NEO_INK_SOFT), -1);
 	NEO_text(dst, font.neoBold, range, title_x, title_y, 0, NEO_color(NEO_INK), -1);
 
-	// Zoom chips, ordered from the tightest to the widest view.
-	int chip_h = SCALE1(12);
+	// Zoom tags, ordered from the tightest to the widest view.
+	int zoom_h = SCALE1(12);
 	const char* zoom_text[ZOOM_COUNT] = { "4H", "8H", "16H" };
 	const int zoom_value[ZOOM_COUNT] = { 2, 1, 0 };
 	int zoom_w[ZOOM_COUNT];
 	int zoom_total = 0;
 	int zgap = SCALE1(2);
 	for (int i = 0; i < ZOOM_COUNT; i++) {
-		zoom_w[i] = NEO_chip_width(font.label, zoom_text[i], chip_h);
+		zoom_w[i] = NEO_tag_width(font.label, zoom_text[i]);
 		zoom_total += zoom_w[i];
 	}
 	zoom_total += zgap * (ZOOM_COUNT - 1);
 	int zx = right_x - zoom_total;
 	for (int i = 0; i < ZOOM_COUNT; i++) {
-		int active = zoom_value[i] == current_zoom;
-		NEO_chip(dst, font.label, zoom_text[i], zx, top_y, chip_h,
-			active ? NEO_color(NEO_YELLOW) : NEO_color(NEO_BG),
-			active ? NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK));
+		if (zoom_value[i] == current_zoom) {
+			NEO_tag(dst, font.label, zoom_text[i], zx, top_y, zoom_h,
+				NEO_color(NEO_YELLOW));
+		}
+		else {
+			NEO_tag_colored(dst, font.label, zoom_text[i], zx, top_y, zoom_h,
+				NEO_color(NEO_BG), NEO_color(NEO_INK));
+		}
 		zx += zoom_w[i] + zgap;
 	}
 

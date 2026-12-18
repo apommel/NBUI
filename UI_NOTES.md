@@ -10,20 +10,24 @@ launcher.
 - Palette, geometry, rounded primitives: `workspace/all/common/neo.h` / `neo.c`
 - Shared chrome: `NEO_header`, `NEO_blitHardwareGroup`, `NEO_blitButtonGroup`,
   `NEO_message`
-- Shared components: `NEO_progress` (rounded progress bar with hard shadow,
-  used by the updater overlay and Battery), `NEO_chip` (auto-sized label chip),
-  `NEO_stat_card` (accent chip + large value + caption/progress bar), and
+- Shared components: `NEO_tag` / `NEO_tag_colored`, `NEO_clock_face_*`,
+  `NEO_border_width`, `NEO_shadow_offset`, `NEO_progress` (rounded progress
+  bar with hard shadow, used by the updater overlay and Battery),
+  `NEO_stat_card` (accent tag + large value + caption/progress bar), and
   `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
 - Battery composition: `workspace/all/battery/battery.c`
+- Block clock composition: `workspace/all/block/block.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
 
 - Settings > Appearance > **Dark mode** switches the shared Neo palette at
-  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Battery,
+  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Block,
+  Battery, the in-game pause menus, notifications and screen transitions all
+  follow without per-screen theme code.
   the in-game pause menus, notifications and screen transitions all follow
   without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
@@ -52,6 +56,8 @@ The Neo fonts are loaded once in `GFX_loadSystemFont` as `font.neo`,
 
 - Cards: 12px radius, 3px ink border, 6px hard shadow.
 - Chips/badges: 6px radius.
+- Flat accent tags use `NEO_tag`: 6px radius, shared border, accent-ink label.
+  Neutral tags such as unselected zoom controls use `NEO_tag_colored`.
 - Header: 90px tall; hardware pill: 72px tall; hints: 72px tall.
 - List row: 78px tall; six rows are visible on the Brick. Unselected rows are
   flat text with no separators or floating accent bar; the selected row is the
@@ -186,12 +192,12 @@ charge, remaining charge estimate and longest session) and lays it out as a
 dashboard:
 
 - Header with the shared `TOOLS / BATTERY` title card, hardware pill and a
-  charge-state chip (`CHARGING` in green or `ON BATTERY` in lilac).
+  charge-state `NEO_tag` (`CHARGING` in green or `ON BATTERY` in lilac).
 - Four `NEO_stat_card` tiles: Current (with a `NEO_progress` level bar colored
-  by threshold/charging state), Since Charge / Charging For, Remaining (dashed
-  estimate while charging, shown only with enough charging history), and
+  by threshold/charging state), Since Charge / Charging For, Remaining
+  (estimate while charging, shown only with enough charging history), and
   Longest.
-- A full-width usage card with the range title, `4H` / `8H` / `16H` zoom chips,
+- A full-width usage card with the range title, `4H` / `8H` / `16H` zoom tags,
   a Discharge (blue) / Charge (green) legend, y-axis percentages, relative
   x-axis labels, and the logged curve with tinted area fill. The graph is
   read from `batmon`'s `battery_logs.sqlite` and refreshes while open.
