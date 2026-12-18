@@ -579,16 +579,18 @@ int main(int argc, char* argv[]) {
 				quit = true;
 			}
 			else if (PAD_justPressed(BTN_L1) || PAD_justPressed(BTN_L2)) {
-				if (current_zoom > 0) {
+				// Move the zoom selection left, toward 4H.
+				if (current_zoom < ZOOM_COUNT - 1) {
 					current_page = 0;
-					current_zoom--;
+					current_zoom++;
 					dirty = 1;
 				}
 			}
 			else if (PAD_justPressed(BTN_R1) || PAD_justPressed(BTN_R2)) {
-				if (current_zoom < ZOOM_COUNT - 1) {
+				// Move the zoom selection right, toward 16H.
+				if (current_zoom > 0) {
 					current_page = 0;
-					current_zoom++;
+					current_zoom--;
 					dirty = 1;
 				}
 			}

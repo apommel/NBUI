@@ -201,10 +201,10 @@ dashboard:
   a Discharge (blue) / Charge (green) legend, y-axis percentages, relative
   x-axis labels, and the logged curve with tinted area fill. The graph is
   read from `batmon`'s `battery_logs.sqlite` and refreshes while open.
-- `L/R` pages back through older history, `L1/R1` zooms between 4, 8 and 16
-  hours, and `B` exits. Empty history shows an in-chart message instead of a
-  blank plot. Brightness/volume hints use `NEO_blitHardwareHints` while a
-  hardware setting is being adjusted.
+- `L/R` pages back through older history, `L1/R1` moves the zoom tag left
+  toward 4H / right toward 16H, and `B` exits. Empty history shows an
+  in-chart message instead of a blank plot. Brightness/volume hints use
+  `NEO_blitHardwareHints` while a hardware setting is being adjusted.
 
 ## UpdaterNB
 
