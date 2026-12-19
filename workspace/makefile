@@ -23,6 +23,7 @@ ifeq ($(PLATFORM), desktop)
 	#cd ./all/battery/ && make
 	cd ./all/clock/ && make
 	cd ./all/block/ && make
+	cd ./all/files/ && make
 	#cd ./all/batmon/ && make
 	#cd ./all/libgametimedb/ && make
 	#cd ./all/gametimectl/ && make
@@ -49,6 +50,7 @@ endif
 	cd ./all/battery/ && make
 	cd ./all/clock/ && make
 	cd ./all/block/ && make
+	cd ./all/files/ && make
 	cd ./all/libbatmondb/ && make
 	cd ./all/batmon/ && make
 	cd ./all/libgametimedb/ && make
@@ -112,6 +114,7 @@ endif
 	cd ./all/battery/ && make clean
 	cd ./all/clock/ && make clean
 	cd ./all/block/ && make clean
+	cd ./all/files/ && make clean
 	cd ./all/libbatmondb/ && make clean
 	cd ./all/libgametimedb/ && make clean
 	cd ./all/gametimectl/ && make clean

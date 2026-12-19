@@ -80,6 +80,27 @@ void NEO_text_shadow(SDL_Surface* dst, TTF_Font* font, const char* text,
 void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 	const char* label, uint32_t fill, uint32_t text, int border, int shadow);
 
+// Safe UTF-8 text fitting and wrapping. NEO_fit_text appends "..." when the
+// text is wider than max_w. NEO_wrap_text never drops characters: it inserts
+// newlines and returns the line count. NEO_text_wrapped draws the wrapped
+// block and returns its pixel height.
+int NEO_fit_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
+int NEO_wrap_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
+int NEO_wrapped_text_height(TTF_Font* font, const char* wrapped, int line_gap);
+int NEO_text_wrapped(SDL_Surface* dst, TTF_Font* font, const char* wrapped,
+	int x, int y, int w, uint32_t rgba, int align, int line_gap);
+
+// Home-screen style selectable list row. Normal rows are plain ink text;
+// selected rows use the yellow Neo card, hard shadow and bold accent ink.
+// Inactive selected rows keep a flat paper card so both panes can show a cursor.
+enum {
+	NEO_ROW_NORMAL,
+	NEO_ROW_SELECTED,
+	NEO_ROW_INACTIVE,
+};
+void NEO_list_row(SDL_Surface* dst, SDL_Rect row, const char* text,
+	const char* meta, int state);
+
 // Progress bar: rounded track with a Neo border/shadow and an inset fill.
 // percent is clamped to 0..100; fill is a palette/RGBA colour.
 void NEO_progress(SDL_Surface* dst, SDL_Rect r, int percent, uint32_t fill);
@@ -134,6 +155,22 @@ float NEO_ease_out_back(float t);
 float NEO_ease_out_cubic(float t);
 float NEO_ease_in_out(float t);
 int NEO_lerp(int a, int b, float t);
+
+// Spring easing shared with the main UI's pan transition (c1 = 1.2), plus
+// the 160ms selection bump used by the home and Settings lists.
+float NEO_spring_ease(float t);
+typedef struct {
+	Uint32 start;
+	int dir;
+	int active;
+} NEO_Shake;
+void NEO_shake_start(NEO_Shake* shake, int dir, int enabled);
+int NEO_shake_offset(NEO_Shake* shake);
+int NEO_shake_active(const NEO_Shake* shake);
+
+// Pop an ARGB card surface above dst: scale with overshoot and fade in.
+// progress is 0..1; pass 1 for the settled card.
+void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float progress);
 
 // Bake a cream scrim into a loaded folder/quick-menu background so user art
 // still reads but never fights the chrome.

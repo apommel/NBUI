@@ -15,7 +15,12 @@ launcher.
   bar with hard shadow, used by the updater overlay, Battery and Scraper),
   `NEO_stat_card` (accent tag + large value + caption/progress bar, used by
   Battery and Scraper), `NEO_value_card` (selectable editor tile with tag +
-  big value, used by Clock), and `NEO_color_mix`
+  big value, used by Clock), `NEO_fit_text` / `NEO_wrap_text` /
+  `NEO_text_wrapped` (safe UTF-8 truncation and full multi-line wrapping, used
+  by Files), `NEO_list_row` (home-style selectable row with normal, yellow
+  selected and flat inactive states, used by Files), `NEO_spring_ease` /
+  `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms selection bump and
+  overshooting pop-in overlay, used by Files), and `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
@@ -23,14 +28,15 @@ launcher.
 - Block clock composition: `workspace/all/block/block.c`
 - Clock editor composition: `workspace/all/clock/clock.c`
 - Scraper composition: `workspace/all/scraperui/scraperui.c`
+- Files composition: `workspace/all/files/files.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
 
 - Settings > Appearance > **Dark mode** switches the shared Neo palette at
   runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Block,
-  Battery, Clock, Scraper, the in-game pause menus, notifications and screen
-  transitions all follow without per-screen theme code.
+  Battery, Clock, Scraper, Files, the in-game pause menus, notifications and
+  screen transitions all follow without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
   dark blue-gray canvas, warm off-white ink and bright accent cards. Selected
   rows, headers and badges switch to a dedicated dark accent ink so yellow,
@@ -247,6 +253,39 @@ Press **X** on the main screen for **Clear cache**, which opens a confirmation
 card and then removes every `.media` folder under `Roms` (metadata and support
 artwork) without touching ROMs or credentials. The finished screen uses only
 **A OK**, which returns to the main screen instead of closing the app.
+
+## Files
+
+`Files.pak` is the Neo two-pane file manager built in `workspace/all/files`
+and launched as `files.elf`; it replaces the old NextCommander pak, which is
+no longer cloned or packaged.
+
+- Two panes each use 2/3 of the screen width. The focused pane is fully in
+  view with the other pane peeking in by one third; the remaining third of
+  the strip is off-screen. `L1/R1` (or `LEFT/RIGHT`) switch panes with the
+  main-UI spring pan, `L2/R2` switch panes and also copy the source pane's
+  current directory/selection into the destination pane. `L2` targets the
+  left pane and `R2` targets the right pane.
+- The home-style rows use the shared `NEO_list_row`: the active row is the
+  yellow selected card with bold accent-ink text, the inactive pane keeps a
+  flat paper cursor card, and selection changes use the 160ms `NEO_shake`
+  bump. Directory names and sizes are right-aligned in `font.label`. Each
+  pane has a paper path bar with a lilac `LEFT` or cyan `RIGHT` tag.
+- `A` enters folders, `B` goes back to the parent (highlighting the folder
+  just left), `X` opens the item menu, and the TrimUI/MENU button opens the
+  system menu (`CLOSE FILES`, `NEW FOLDER`). At filesystem root `/`, `B`
+  stays put.
+- The `X` item menu is an overlay card with the shared pop spring
+  (`NEO_pop_blit`), showing the item's full name wrapped onto as many lines as
+  needed (`NEO_wrap_text`), a `FILE` or `FOLDER` tag, and yellow card options:
+  `COPY TO OTHER PANE`, `MOVE TO OTHER PANE`, `RENAME`, `DELETE`. Delete asks
+  for confirmation first.
+- Copy, move, delete and rename use native recursive POSIX file operations,
+  refuse to copy/move a folder inside itself, refuse collisions instead of
+  overwriting, and refresh both panes afterwards. Rename and New Folder open
+  the Neo on-screen keyboard (lowercase/uppercase/symbol layouts, `SHIFT`,
+  `SYM`, `SPACE`, `DEL`, `OK`; `A` type, `B` delete, `X` save, `Y` cancel,
+  `SELECT` cycles layouts).
 
 ## UpdaterNB
 
