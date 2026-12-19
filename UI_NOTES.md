@@ -276,8 +276,8 @@ no longer cloned or packaged.
   menu, and the TrimUI/MENU button opens the system menu (`NEW FOLDER`,
   `FULL CONTROLS`, `CLOSE FILES`, with `NEW FOLDER` selected first). At
   filesystem root `/`, `B` stays put.
-- Browse hints show `X ACTIONS` on the left and `B BACK` / `A OPEN` on the
-  right; the `L/R` pane switch and `MENU` hints are only described in the
+- Browse hints show `X ACTIONS` and `MENU MORE` on the left and `B BACK` /
+  `A OPEN` on the right; the `L/R` pane switch hint is only described in the
   `FULL CONTROLS` page. That page lists `L1/R1` pane switching, `L2/R2`
   switch + folder sync, `X` actions, the `MENU` Files menu, `A/B` open/back
   and `D-PAD` navigation in paper cards, with `B BACK` returning to Files.
