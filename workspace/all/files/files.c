@@ -1645,7 +1645,7 @@ static void draw_base(Uint32 now) {
 			NEO_blitHardwareHints(screen, show_setting);
 		}
 		else {
-			NEO_blitButtonGroup((char*[]){ "X", "ACTIONS", "MENU", "MORE",
+			NEO_blitButtonGroup((char*[]){ "MENU", "MORE", "X", "ACTIONS",
 				NULL }, 0, screen, 0);
 		}
 		NEO_blitButtonGroup((char*[]){ "B", "BACK", "A", "OPEN", NULL },
