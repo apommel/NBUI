@@ -168,6 +168,17 @@ typedef struct {
 	int cancellable;
 } ProgressState;
 
+#define MAX_PROGRESS_ITEMS 256
+
+typedef struct {
+	int count;
+	int active;
+	int state[MAX_PROGRESS_ITEMS]; // 0 pending, 1 active, 2 done, 3 failed
+	char names[MAX_PROGRESS_ITEMS][160];
+} ProgressListState;
+
+static ProgressListState op_list;
+
 static SDL_Surface* screen = NULL;
 static int quit_requested = 0;
 static int show_setting = 0;
@@ -831,9 +842,12 @@ static void overlay_draw(Uint32 now) {
 	int pad = SCALE1(PADDING);
 	int strip_y = screen->h - pad - NEO_HINT_H - SCALE1(1);
 	if (strip_y > 0) {
-		// The modal owns its footer; hide the dimmed list hints underneath.
+		// Keep the whole screen dimmed, but clear the dimmed list hints behind
+		// the modal footer so the two hint rows don't overlap.
+		float dim = (0x88 * fade) / 255.0f;
+		uint32_t dim_bg = NEO_color_mix(NEO_color(NEO_BG), NEO_color(NEO_BLACK), dim);
 		NEO_fill(screen, (SDL_Rect){ 0, strip_y, screen->w, screen->h - strip_y },
-			NEO_color(NEO_BG));
+			dim_bg);
 	}
 	if (overlay.kind == OVERLAY_INFO) {
 		NEO_blitButtonGroup((char*[]){ "A", "OK", NULL }, 1, screen, 1);
@@ -1017,6 +1031,29 @@ static void op_begin(OpKind kind, const Pak* pak, int batch_index, int batch_cou
 	(void)batch_count;
 }
 
+static void progress_list_begin_single(const Pak* pak) {
+	memset(&op_list, 0, sizeof(op_list));
+	op_list.count = 1;
+	op_list.active = 0;
+	op_list.state[0] = 1;
+	copy_text(op_list.names[0], sizeof(op_list.names[0]), pak_display_name(pak));
+}
+
+static void progress_list_begin_batch(const int* indices, int count) {
+	memset(&op_list, 0, sizeof(op_list));
+	if (count > MAX_PROGRESS_ITEMS) count = MAX_PROGRESS_ITEMS;
+	op_list.count = count;
+	op_list.active = 0;
+	for (int i = 0; i < count; i++) {
+		int index = indices[i];
+		if (index >= 0 && index < storefront.count)
+			copy_text(op_list.names[i], sizeof(op_list.names[i]),
+				pak_display_name(&storefront.paks[index]));
+		op_list.state[i] = 0;
+	}
+	if (count > 0) op_list.state[0] = 1;
+}
+
 static int progress_tick(const PakOpProgress* p, void* userdata) {
 	(void)userdata;
 	if (p) {
@@ -1027,12 +1064,15 @@ static int progress_tick(const PakOpProgress* p, void* userdata) {
 		op_progress.bytes_total = p->bytes_total;
 		op_progress.cancellable = p->cancellable;
 	}
-	int overall = -1;
+	int overall = 0;
 	if (op_kind == OP_UPDATE_ALL && pakstore_batch_count > 0) {
 		overall = (pakstore_batch_index * 100 + op_progress.percent) / pakstore_batch_count;
-		if (overall < 0) overall = 0;
-		if (overall > 100) overall = 100;
 	}
+	else {
+		overall = op_progress.percent;
+	}
+	if (overall < 0) overall = 0;
+	if (overall > 100) overall = 100;
 	op_progress.overall_percent = overall;
 	GFX_startFrame();
 	PAD_poll();
@@ -1801,24 +1841,20 @@ static void info_build(void) {
 
 static void progress_draw(void) {
 	const char* title = "INSTALLING";
-	const char* tag_label = "INSTALL";
 	const char* kicker = "PAK STORE / INSTALL";
 	int accent_role = NEO_ROLE_CONFIRM;
 	if (op_kind == OP_UPDATE) {
 		title = "UPDATING";
-		tag_label = "UPDATE";
 		kicker = "PAK STORE / UPDATE";
 		accent_role = NEO_ROLE_INFO;
 	}
 	else if (op_kind == OP_UPDATE_ALL) {
 		title = "UPDATING ALL";
-		tag_label = "UPDATE";
 		kicker = "PAK STORE / UPDATE";
 		accent_role = NEO_ROLE_INFO;
 	}
 	else if (op_kind == OP_UNINSTALL) {
 		title = "REMOVING";
-		tag_label = "REMOVE";
 		kicker = "PAK STORE / REMOVE";
 		accent_role = NEO_ROLE_ACTION;
 	}
@@ -1826,51 +1862,76 @@ static void progress_draw(void) {
 	int pad = SCALE1(PADDING);
 	int border = NEO_border_width();
 	int shadow = NEO_shadow_offset();
-	int inner = SCALE1(6);
-	int tag_h = SCALE1(11);
-	int gap = SCALE1(3);
-	int top = NEO_LIST_TOP;
-	int bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
-	int include_overall = op_kind == OP_UPDATE_ALL && pakstore_batch_count > 1;
-	int card_h = SCALE1(include_overall ? 142 : 106);
-	if (card_h > bottom - top) card_h = bottom - top;
-	int card_w = screen->w - pad * 2 - shadow;
-	SDL_Rect card = { pad, top + (bottom - top - card_h) / 2, card_w, card_h };
-	NEO_card(screen, card, NEO_color(NEO_PAPER), border, shadow);
-	int x = card.x + inner;
-	int y = card.y + inner;
-	int inner_w = card.w - inner * 2;
-	NEO_tag(screen, font.label, tag_label, x, y, tag_h, NEO_color(accent_role));
-	if (include_overall) {
-		char counter[32];
-		snprintf(counter, sizeof(counter), "%d / %d",
-			pakstore_batch_index + 1, pakstore_batch_count);
-		int cw = NEO_tag_width(font.label, counter);
-		NEO_tag_colored(screen, font.label, counter, card.x + card.w - inner - cw,
-			y, tag_h, NEO_color(NEO_PAPER), NEO_color(NEO_INK));
+	int content_x = pad;
+	int content_w = screen->w - pad * 2;
+	int content_top = NEO_LIST_TOP;
+	int content_bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
+	int card_h = SCALE1(36);
+	int gap = SCALE1(4);
+	int row_h = NEO_ROW_H;
+	int available = content_bottom - card_h - gap - content_top;
+	if (available < row_h) available = row_h;
+	int visible = available / row_h;
+	if (visible < 1) visible = 1;
+	if (visible > 6) visible = 6;
+	int list_top = content_top;
+	int card_y = content_bottom - card_h;
+
+	int count = op_list.count;
+	int active = op_list.active;
+	if (count > 0) {
+		if (active < 0) active = 0;
+		if (active >= count) active = count - 1;
+		int start = active - visible / 2;
+		if (start < 0) start = 0;
+		if (start + visible > count) start = count - visible;
+		if (start < 0) start = 0;
+		uint32_t dim_color = NEO_color_mix(NEO_color(NEO_INK), NEO_color(NEO_BG), 0.55f);
+		for (int i = 0; i < visible; i++) {
+			int index = start + i;
+			if (index >= count) break;
+			SDL_Rect row = { content_x, list_top + i * row_h, content_w, row_h };
+			int is_active = index == active;
+			int state = op_list.state[index];
+			TTF_Font* row_font = is_active ? font.neoBold : font.neo;
+			uint32_t color;
+			if (is_active) color = NEO_color(NEO_ACCENT_INK);
+			else if (state == 3) color = NEO_color(NEO_RED);
+			else if (state == 2 || index < active) color = NEO_color(NEO_INK);
+			else color = dim_color;
+			if (is_active)
+				NEO_card(screen, row, NEO_color(NEO_ROLE_SELECT), border, shadow);
+			int text_x = row.x + SCALE1(8);
+			int text_w = row.w - SCALE1(8) * 2;
+			char fitted[256];
+			NEO_fit_text(row_font, op_list.names[index], fitted, sizeof(fitted), text_w);
+			NEO_text(screen, row_font, fitted, text_x,
+				row.y + (row.h - TTF_FontHeight(row_font)) / 2, text_w, color, -1);
+		}
 	}
-	y += tag_h + gap;
-	char fitted[256];
-	NEO_fit_text(font.neoBold, op_progress.item[0] ? op_progress.item : "PAK STORE",
-		fitted, sizeof(fitted), inner_w);
-	NEO_text(screen, font.neoBold, fitted, x, y, inner_w, NEO_color(NEO_INK), -1);
-	y += TTF_FontHeight(font.neoBold) + SCALE1(3);
+
+	int inner = SCALE1(4);
+	int col_gap = SCALE1(6);
 	int label_h = TTF_FontHeight(font.label);
+	int bar_h = SCALE1(10);
+	int row_gap = SCALE1(1);
+	int block_h = label_h + row_gap + label_h + row_gap + bar_h;
+	SDL_Rect card = { content_x, card_y, content_w, card_h };
+	NEO_card(screen, card, NEO_color(NEO_PAPER), border, shadow);
+	int inner_w = card.w - inner * 2;
+	int x = card.x + inner;
+	int info_y = card.y + (card.h - block_h) / 2;
+	int label_y = info_y + label_h + row_gap;
+	int bar_y = label_y + label_h + row_gap;
+	int col_w = (inner_w - col_gap) / 2;
+	if (col_w < 1) col_w = 1;
+	int col1_x = x;
+	int col2_x = x + col_w + col_gap;
+
 	char stage[64];
 	copy_text(stage, sizeof(stage), op_progress.stage[0] ? op_progress.stage : "PREPARING");
-	NEO_text(screen, font.label, stage, x, y, 0, NEO_color(NEO_INK_SOFT), -1);
-	int percent = op_progress.percent;
-	if (percent < 0) percent = 0;
-	if (percent > 100) percent = 100;
-	char pct[16];
-	snprintf(pct, sizeof(pct), "%d%%", percent);
-	NEO_text(screen, font.label, pct, x + inner_w, y, 0, NEO_color(NEO_INK), 1);
-	y += label_h + SCALE1(1);
-	int bar_h = SCALE1(12);
-	NEO_progress(screen, (SDL_Rect){ x, y, inner_w, bar_h },
-		percent, NEO_color(accent_role));
-	y += bar_h + SCALE1(2);
-	char bytes[96] = "";
+	NEO_text(screen, font.label, stage, x, info_y, 0, NEO_color(NEO_INK), -1);
+	char bytes[128] = "";
 	if (op_progress.bytes_total > 0) {
 		char done[32], total[32];
 		format_bytes(op_progress.bytes_done, done, sizeof(done));
@@ -1883,25 +1944,38 @@ static void progress_draw(void) {
 		snprintf(bytes, sizeof(bytes), "%s", done);
 	}
 	if (bytes[0]) {
-		NEO_text(screen, font.label, bytes, x, y, inner_w,
-			NEO_color(NEO_INK_SOFT), -1);
+		NEO_text(screen, font.label, bytes, x, info_y, inner_w,
+			NEO_color(NEO_INK_SOFT), 1);
 	}
-	if (include_overall) {
-		int label_y = card.y + card.h - inner - SCALE1(10) - SCALE1(2) - label_h;
-		int bar_y = card.y + card.h - inner - SCALE1(10);
-		int overall = op_progress.overall_percent;
-		if (overall < 0) overall = 0;
-		if (overall > 100) overall = 100;
-		char overall_text[48];
-		snprintf(overall_text, sizeof(overall_text), "%d of %d paks",
-			pakstore_batch_index + 1, pakstore_batch_count);
-		NEO_text(screen, font.label, "OVERALL", x, label_y, 0,
-			NEO_color(NEO_INK_SOFT), -1);
-		NEO_text(screen, font.label, overall_text, x + inner_w, label_y, 0,
-			NEO_color(NEO_INK), 1);
-		NEO_progress(screen, (SDL_Rect){ x, bar_y, inner_w, SCALE1(10) },
-			overall, NEO_color(NEO_YELLOW));
-	}
+
+	int percent = op_progress.percent;
+	if (percent < 0) percent = 0;
+	if (percent > 100) percent = 100;
+	char pct[16];
+	snprintf(pct, sizeof(pct), "%d%%", percent);
+	NEO_text(screen, font.label, "CURRENT PAK", col1_x, label_y, 0,
+		NEO_color(NEO_INK_SOFT), -1);
+	NEO_text(screen, font.label, pct, col1_x, label_y, col_w,
+		NEO_color(NEO_INK), 1);
+	NEO_progress(screen, (SDL_Rect){ col1_x, bar_y, col_w, bar_h },
+		percent, NEO_color(accent_role));
+
+	if (count < 1) count = 1;
+	char overall_text[48];
+	if (count > 1)
+		snprintf(overall_text, sizeof(overall_text), "%d of %d paks", active + 1, count);
+	else
+		snprintf(overall_text, sizeof(overall_text), "1 of 1");
+	int overall = op_progress.overall_percent;
+	if (overall < 0) overall = 0;
+	if (overall > 100) overall = 100;
+	NEO_text(screen, font.label, "OVERALL", col2_x, label_y, 0,
+		NEO_color(NEO_INK_SOFT), -1);
+	NEO_text(screen, font.label, overall_text, col2_x, label_y, col_w,
+		NEO_color(NEO_INK), 1);
+	NEO_progress(screen, (SDL_Rect){ col2_x, bar_y, col_w, bar_h },
+		overall, NEO_color(NEO_YELLOW));
+
 	if (op_progress.cancellable) {
 		NEO_blitButtonGroup((char*[]){ "B", "CANCEL", NULL }, 0, screen, 1);
 	}
@@ -1916,9 +1990,18 @@ static int run_install_op(int pak_index, int is_update, int batch_index,
 	if (err && err_size) err[0] = '\0';
 	pakstore_batch_index = batch_index;
 	pakstore_batch_count = is_batch ? batch_count : 0;
+	if (is_batch) {
+		op_list.active = batch_index;
+		if (batch_index >= 0 && batch_index < op_list.count)
+			op_list.state[batch_index] = 1;
+	}
+	else {
+		progress_list_begin_single(pak);
+	}
 	op_begin(is_batch ? OP_UPDATE_ALL : (is_update ? OP_UPDATE : OP_INSTALL),
 		pak, batch_index, batch_count);
-	int initial_overall = is_batch && batch_count > 0 ? batch_index * 100 / batch_count : -1;
+	int initial_overall = is_batch && batch_count > 0
+		? batch_index * 100 / batch_count : -1;
 	return pakops_install(pak, is_update, initial_overall, progress_tick, NULL,
 		err, err_size);
 }
@@ -1928,6 +2011,7 @@ static int run_uninstall_op(int pak_index, char* err, size_t err_size) {
 	if (err && err_size) err[0] = '\0';
 	pakstore_batch_index = 0;
 	pakstore_batch_count = 0;
+	progress_list_begin_single(pak);
 	op_begin(OP_UNINSTALL, pak, 0, 0);
 	op_progress.stage[0] = '\0';
 	op_progress.item[0] = '\0';
@@ -2007,6 +2091,7 @@ static void perform_update_all(void) {
 		enter_main();
 		return;
 	}
+	progress_list_begin_batch(batch, count);
 	int updated = 0;
 	int failed = 0;
 	int cancelled = 0;
@@ -2022,6 +2107,7 @@ static void perform_update_all(void) {
 			break;
 		}
 		if (result == 0) {
+			if (i < op_list.count) op_list.state[i] = 3;
 			failed++;
 			if (!first_failed[0]) {
 				copy_text(first_failed, sizeof(first_failed), pak_display_name(pak));
@@ -2029,6 +2115,7 @@ static void perform_update_all(void) {
 			}
 			continue;
 		}
+		if (i < op_list.count) op_list.state[i] = 2;
 		pakdb_record_install(pak);
 		pakdb_reload(&installed);
 		refresh_summary();

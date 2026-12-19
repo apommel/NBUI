@@ -327,13 +327,16 @@ fails.
   `REPOSITORY`). Screenshots are fetched in the background with `curl`, shown
   in a letterboxed stage and cycled with `L/R` or `LEFT/RIGHT`; `UP/DOWN`
   scrolls, `L2/R2` pages and `NEO_scrollbar` tracks the position.
-- `A` installs, updates or asks for confirmation before uninstalling. Progress
-  uses a paper card with `NEO_progress` bars for the current download/extract
-  stage (including live byte counts) and an overall bar for Update All.
-  Result cards report installed/updated/removed/failed outcomes, and
-  Update All reports partial or cancelled batches. Uninstall, Experimental
-  Paks and Update All confirmations use the shared `NEO_pop_blit` overlay and
-  replace the footer hints while open.
+- `A` installs, updates or asks for confirmation before uninstalling. The
+  progress screen is shared by single installs/updates/removals and Update All:
+  the pak list keeps completed items in plain ink, the active item as the
+  yellow selected card and pending items dimmed, while the bottom paper card
+  shows the current stage and live byte count above side-by-side Current Pak
+  and Overall `NEO_progress` bars. Result cards report
+  installed/updated/removed/failed outcomes, and Update All reports partial or
+  cancelled batches. Uninstall, Experimental Paks and Update All confirmations
+  use the shared `NEO_pop_blit` overlay, dim the full screen and replace the
+  footer hints while open.
 - Settings exposes Platform Filter, Experimental Paks (with warning
   confirmation, session-only), Discover Existing Installs and Info. Info and
   the detail card share the same wrapped-panel/scrollbar pattern.
