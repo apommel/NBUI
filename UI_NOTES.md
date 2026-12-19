@@ -273,7 +273,8 @@ no longer cloned or packaged.
   pane has a paper path bar with a lilac `LEFT` or cyan `RIGHT` tag.
 - `A` enters folders, `B` goes back to the parent (highlighting the folder
   just left), `X` opens the item menu, and the TrimUI/MENU button opens the
-  system menu (`CLOSE FILES`, `NEW FOLDER`). At filesystem root `/`, `B`
+  system menu (`NEW FOLDER`, `CLOSE FILES`, with `NEW FOLDER` selected
+  first). At filesystem root `/`, `B`
   stays put.
 - The `X` item menu is an overlay card with the shared pop spring
   (`NEO_pop_blit`), showing the item's full name wrapped onto as many lines as

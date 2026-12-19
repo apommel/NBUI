@@ -1286,7 +1286,7 @@ static void open_delete_confirm(void) {
 }
 
 static void open_system_overlay(void) {
-	const char* options[] = { "CLOSE FILES", "NEW FOLDER" };
+	const char* options[] = { "NEW FOLDER", "CLOSE FILES" };
 	overlay_open(OVERLAY_SYSTEM, "MENU", NEO_color(NEO_ORANGE),
 		"FILES", options, 2);
 }
@@ -1296,11 +1296,11 @@ static void overlay_activate(void) {
 	case OVERLAY_SYSTEM:
 		if (overlay.selected == 0) {
 			overlay_close();
-			quit_requested = 1;
+			open_keyboard(KB_MKDIR);
 		}
 		else {
 			overlay_close();
-			open_keyboard(KB_MKDIR);
+			quit_requested = 1;
 		}
 		break;
 	case OVERLAY_CONTEXT:
