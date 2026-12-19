@@ -108,6 +108,30 @@ static void adjust_field(int cursor, int delta) {
 	}
 }
 
+static void move_cursor_horizontal(int* cursor, int direction, int show_24hour) {
+	if (*cursor <= CURSOR_DAY) {
+		int col = (*cursor + direction + 3) % 3;
+		*cursor = col;
+		return;
+	}
+	int count = show_24hour ? 3 : 4;
+	int col = *cursor - CURSOR_HOUR;
+	col = (col + direction + count) % count;
+	*cursor = CURSOR_HOUR + col;
+}
+
+static void move_cursor_vertical(int* cursor, int down) {
+	if (*cursor <= CURSOR_DAY) {
+		if (!down) return;
+		*cursor = CURSOR_HOUR + *cursor;
+		return;
+	}
+	if (down) return;
+	int col = *cursor - CURSOR_HOUR;
+	if (col > 2) col = 2;
+	*cursor = col;
+}
+
 static void set_show_24hour_file(int show_24hour) {
 	const char* path = USERDATA_PATH "/show_24hour";
 	if (show_24hour) {
@@ -267,22 +291,28 @@ int main(int argc, char* argv[]) {
 		GFX_startFrame();
 		PAD_poll();
 
-		if (PAD_justRepeated(BTN_UP)) {
-			adjust_field(cursor, 1);
-			dirty = 1;
-		}
-		else if (PAD_justRepeated(BTN_DOWN)) {
+		if (PAD_justRepeated(BTN_L1) || PAD_justRepeated(BTN_L2)) {
 			adjust_field(cursor, -1);
 			dirty = 1;
 		}
+		else if (PAD_justRepeated(BTN_R1) || PAD_justRepeated(BTN_R2)) {
+			adjust_field(cursor, 1);
+			dirty = 1;
+		}
 		else if (PAD_justRepeated(BTN_LEFT)) {
-			cursor--;
-			if (cursor < 0) cursor += option_count;
+			move_cursor_horizontal(&cursor, -1, show_24hour);
 			dirty = 1;
 		}
 		else if (PAD_justRepeated(BTN_RIGHT)) {
-			cursor++;
-			if (cursor >= option_count) cursor -= option_count;
+			move_cursor_horizontal(&cursor, 1, show_24hour);
+			dirty = 1;
+		}
+		else if (PAD_justRepeated(BTN_UP)) {
+			move_cursor_vertical(&cursor, 0);
+			dirty = 1;
+		}
+		else if (PAD_justRepeated(BTN_DOWN)) {
+			move_cursor_vertical(&cursor, 1);
 			dirty = 1;
 		}
 		else if (PAD_justPressed(BTN_A)) {
@@ -343,7 +373,7 @@ int main(int argc, char* argv[]) {
 				NEO_blitHardwareHints(screen, show_setting);
 			}
 			else {
-				NEO_blitButtonGroup((char*[]){ "SELECT", "12H / 24H", NULL }, 0, screen, 0);
+				NEO_blitButtonGroup((char*[]){ "L1/R1", "ADJUST", "SELECT", "12/24H", NULL }, 0, screen, 0);
 			}
 			NEO_blitButtonGroup((char*[]){ "B", "CANCEL", "A", "SET", NULL }, 1, screen, 1);
 

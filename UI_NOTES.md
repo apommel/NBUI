@@ -211,10 +211,10 @@ dashboard:
 
 `Clock.pak` is the Neo date/time editor (separate from the quiet `Block` clock
 display). It keeps the original field editing and validation: `LEFT/RIGHT`
-moves across Year, Month, Day, Hour, Minute, Second and (in 12-hour mode)
-AM/PM; `UP/DOWN` adjusts the selected value; `SELECT` toggles 12H/24H and
-persists `USERDATA_PATH/show_24hour`; `A` sets the system clock and exits; `B`
-cancels.
+moves across fields within the current row; `UP/DOWN` moves between the DATE
+and TIME rows, keeping the column where possible; `L1/R1` (or `L2/R2`) adjusts
+the selected value; `SELECT` toggles 12H/24H and persists
+`USERDATA_PATH/show_24hour`; `A` sets the system clock and exits; `B` cancels.
 
 The layout is two tall rows of selectable `NEO_value_card` tiles: three DATE
 cards (lilac tags) and three or four TIME cards (cyan tags, orange AM/PM),
