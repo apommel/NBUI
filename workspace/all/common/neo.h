@@ -86,6 +86,7 @@ void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 // block and returns its pixel height.
 int NEO_fit_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
 int NEO_wrap_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
+int NEO_wrap_text_block(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
 int NEO_wrapped_text_height(TTF_Font* font, const char* wrapped, int line_gap);
 int NEO_text_wrapped(SDL_Surface* dst, TTF_Font* font, const char* wrapped,
 	int x, int y, int w, uint32_t rgba, int align, int line_gap);
@@ -171,6 +172,10 @@ int NEO_shake_active(const NEO_Shake* shake);
 // Pop an ARGB card surface above dst: scale with overshoot and fade in.
 // progress is 0..1; pass 1 for the settled card.
 void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float progress);
+
+// Thin rounded scrollbar for scrolling text/list content. offset and view are
+// in the same units (pixels or rows) as total; hidden when everything fits.
+void NEO_scrollbar(SDL_Surface* dst, SDL_Rect track, int offset, int view, int total);
 
 // Bake a cream scrim into a loaded folder/quick-menu background so user art
 // still reads but never fights the chrome.

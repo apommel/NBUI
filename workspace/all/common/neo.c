@@ -875,6 +875,46 @@ int NEO_wrap_text(TTF_Font* font, const char* in, char* out, size_t out_size, in
 	return lines;
 }
 
+int NEO_wrap_text_block(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w) {
+	if (!out || out_size == 0) return 0;
+	out[0] = '\0';
+	if (!font || !in || !*in) return 0;
+	size_t olen = 0;
+	int lines = 0;
+	int have_line = 0;
+	int overflow = 0;
+	const char* p = in;
+	for (;;) {
+		const char* nl = strchr(p, '\n');
+		size_t len = nl ? (size_t)(nl - p) : strlen(p);
+		if (len > 0 && p[len - 1] == '\r') len--;
+		char paragraph[4096];
+		if (len > sizeof(paragraph) - 1) len = sizeof(paragraph) - 1;
+		memcpy(paragraph, p, len);
+		paragraph[len] = '\0';
+		if (len == 0) {
+			if (overflow) break;
+			if (have_line) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+			have_line = 1;
+			lines++;
+		}
+		else {
+			char wrapped[4200];
+			int count = NEO_wrap_text(font, paragraph, wrapped, sizeof(wrapped), max_w);
+			if (count > 0) {
+				if (overflow) break;
+				if (have_line) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+				neo_append_slice(out, out_size, &olen, wrapped, strlen(wrapped), &overflow);
+				have_line = 1;
+				lines += count;
+			}
+		}
+		if (!nl) break;
+		p = nl + 1;
+	}
+	return lines;
+}
+
 int NEO_wrapped_text_height(TTF_Font* font, const char* wrapped, int line_gap) {
 	if (!font || !wrapped || !*wrapped) return 0;
 	int lines = 1;
@@ -999,4 +1039,20 @@ void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float pr
 	else {
 		SDL_BlitScaled(card, NULL, dst, &scaled);
 	}
+}
+
+void NEO_scrollbar(SDL_Surface* dst, SDL_Rect track, int offset, int view, int total) {
+	if (!dst || track.w <= 0 || track.h <= 0 || view <= 0 || total <= view) return;
+	if (offset < 0) offset = 0;
+	if (offset > total - view) offset = total - view;
+	int radius = MAX(1, SCALE1(1));
+	NEO_round_fill(dst, track, radius, NEO_color(NEO_BG));
+	int thumb_h = track.h * view / total;
+	int min_h = SCALE1(6);
+	if (thumb_h < min_h) thumb_h = min_h;
+	if (thumb_h > track.h) thumb_h = track.h;
+	int max_offset = total - view;
+	int thumb_y = track.y + (max_offset > 0 ? (track.h - thumb_h) * offset / max_offset : 0);
+	NEO_round_fill(dst, (SDL_Rect){ track.x, thumb_y, track.w, thumb_h },
+		radius, NEO_color(NEO_INK_SOFT));
 }

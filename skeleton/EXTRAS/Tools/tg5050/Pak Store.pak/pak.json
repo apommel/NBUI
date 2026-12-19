@@ -1,0 +1,12 @@
+{
+  "name": "Pak Store",
+  "version": "v4.3.0",
+  "type": "TOOL",
+  "description": "Find, install and update community paks.",
+  "author": "NBUI",
+  "repo_url": "https://github.com/LoveRetro/nextui-pak-store",
+  "release_filename": "Pak.Store.pak.zip",
+  "platforms": ["tg5050"],
+  "update_ignore": [],
+  "launch": "launch.sh"
+}

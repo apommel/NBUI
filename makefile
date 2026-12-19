@@ -37,7 +37,6 @@ RELEASE_NAME ?= $(RELEASE_BASE)-$(RELEASE_DOT)
 # Extra paks to ship
 VENDOR_DEST := ./build/VENDOR/Tools
 PACKAGE_URL_MAPPINGS := \
-	"https://github.com/UncleJunVIP/nextui-pak-store/releases/latest/download/Pak.Store.pakz nextui.pak_store.pakz" \
 	"https://github.com/LoveRetro/nextui-updater-pak/releases/latest/download/nextui.updater.pakz nextui.updater.pakz"
 	# add more URLs as needed
 
@@ -105,6 +104,7 @@ endif
 	cp ./workspace/all/clock/build/$(PLATFORM)/clock.elf ./build/EXTRAS/Tools/$(PLATFORM)/Clock.pak/
 	cp ./workspace/all/block/build/$(PLATFORM)/block.elf ./build/EXTRAS/Tools/$(PLATFORM)/Block.pak/
 	cp ./workspace/all/files/build/$(PLATFORM)/files.elf ./build/EXTRAS/Tools/$(PLATFORM)/Files.pak/
+	cp ./workspace/all/pakstore/build/$(PLATFORM)/pakstore.elf ./build/EXTRAS/Tools/$(PLATFORM)/Pak\ Store.pak/
 	cp ./workspace/all/minput/build/$(PLATFORM)/minput.elf ./build/EXTRAS/Tools/$(PLATFORM)/Input.pak/
 	cp ./workspace/all/settings/build/$(PLATFORM)/settings.elf ./build/EXTRAS/Tools/$(PLATFORM)/Settings.pak/
 	cp ./workspace/all/settings/build/$(PLATFORM)/settings.elf ./build/EXTRAS/Tools/$(PLATFORM)/UpdaterNB.pak/updaternb

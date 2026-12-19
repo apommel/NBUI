@@ -1,0 +1,40 @@
+###########################################################
+
+ifeq (,$(PLATFORM))
+PLATFORM=$(UNION_PLATFORM)
+endif
+
+ifeq (,$(PLATFORM))
+	$(error please specify PLATFORM, eg. PLATFORM=trimui make)
+endif
+
+ifeq (,$(CROSS_COMPILE))
+	$(error missing CROSS_COMPILE for this toolchain)
+endif
+
+###########################################################
+
+include ../../$(PLATFORM)/platform/makefile.env
+SDL?=SDL
+
+###########################################################
+
+TARGET = pakstore
+INCDIR = -I. -I../common/ -I../scraper/ -I../../$(PLATFORM)/platform/
+SOURCE = $(TARGET).c storefront.c pakdb.c pakops.c ../common/utils.c ../common/api.c ../common/config.c ../common/scaler.c ../common/http.c ../common/neo.c ../../$(PLATFORM)/platform/platform.c
+
+CC = $(CROSS_COMPILE)gcc
+CFLAGS += $(OPT)
+CFLAGS += $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
+LDFLAGS += -lmsettings -lsqlite3 -lzip
+
+PRODUCT= build/$(PLATFORM)/$(TARGET).elf
+
+all: $(PREFIX_LOCAL)/include/msettings.h
+	mkdir -p build/$(PLATFORM)
+	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
+clean:
+	rm -f $(PRODUCT)
+
+$(PREFIX_LOCAL)/include/msettings.h:
+	cd ../../$(PLATFORM)/libmsettings && make

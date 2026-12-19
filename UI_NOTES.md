@@ -16,11 +16,13 @@ launcher.
   `NEO_stat_card` (accent tag + large value + caption/progress bar, used by
   Battery and Scraper), `NEO_value_card` (selectable editor tile with tag +
   big value, used by Clock), `NEO_fit_text` / `NEO_wrap_text` /
-  `NEO_text_wrapped` (safe UTF-8 truncation and full multi-line wrapping, used
-  by Files), `NEO_list_row` (home-style selectable row with normal, yellow
-  selected and flat inactive states, used by Files), `NEO_spring_ease` /
-  `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms selection bump and
-  overshooting pop-in overlay, used by Files), and `NEO_color_mix`
+  `NEO_wrap_text_block` / `NEO_text_wrapped` (safe UTF-8 truncation and full
+  multi-line wrapping, used by Files and Pak Store), `NEO_list_row` (home-style
+  selectable row with normal, yellow selected and flat inactive states, used
+  by Files and Pak Store), `NEO_spring_ease` / `NEO_shake` / `NEO_pop_blit`
+  (main-UI pan spring, 160ms selection bump and overshooting pop-in overlay,
+  used by Files and Pak Store), `NEO_scrollbar` (thin rounded scroll track,
+  used by Pak Store detail/info cards), and `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
@@ -29,6 +31,7 @@ launcher.
 - Clock editor composition: `workspace/all/clock/clock.c`
 - Scraper composition: `workspace/all/scraperui/scraperui.c`
 - Files composition: `workspace/all/files/files.c`
+- Pak Store composition: `workspace/all/pakstore/pakstore.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
@@ -296,6 +299,41 @@ no longer cloned or packaged.
   the Neo on-screen keyboard (lowercase/uppercase/symbol layouts, `SHIFT`,
   `SYM`, `SPACE`, `DEL`, `OK`; `A` type, `B` delete, `X` save, `Y` cancel,
   `SELECT` cycles layouts).
+
+## Pak Store
+
+`Pak Store.pak` is the built-in Neo community store, built in
+`workspace/all/pakstore` and launched as `pakstore.elf`; it replaces the
+vendored upstream `Pak Store.pakz` download. It keeps the original storefront
+feed, `installed_paks` SQLite schema, `config.json` fields, `.pakz`/normal zip
+destination rules, `update_ignore` patterns, discovery of existing installs,
+the startup `L1+R1+START` experimental-pak chord and self-update restart flow.
+
+- The main screen shows three shared `NEO_stat_card` tiles (Available,
+  Installed, Updates) above `NEO_list_row` menu items for Available Updates,
+  Browse and Manage Installed. Selection uses the shared 160ms `NEO_shake`
+  bump; `X` opens Settings, `B` exits and `A` opens.
+- Browse lists storefront categories with counts in the shared row style;
+  Pak lists show version, `INSTALLED` or `UPDATE` metadata. Update lists add an
+  `Update All` row when more than one update is available, and Manage Installed
+  uses the uninstallable SQLite records matched back to the storefront.
+- The detail screen uses the Neo header, status tags (`UPDATE AVAILABLE`,
+  `INSTALLED`, `NOT INSTALLED`, `TOOL`/`EMU`, `EXPERIMENTAL`, `LARGE`), the
+  version on the right and a paper card with a scrollable text panel built
+  from `NEO_wrap_text_block` (`ABOUT`, `WHAT'S NEW IN`, `CHANGELOG`,
+  `REPOSITORY`). Screenshots are fetched in the background with `curl`, shown
+  in a letterboxed stage and cycled with `L/R` or `LEFT/RIGHT`; `UP/DOWN`
+  scrolls, `L2/R2` pages and `NEO_scrollbar` tracks the position.
+- `A` installs, updates or asks for confirmation before uninstalling. Progress
+  uses a paper card with `NEO_progress` bars for the current download/extract
+  stage (including live byte counts) and an overall bar for Update All.
+  Result cards report installed/updated/removed/failed outcomes, and
+  Update All reports partial or cancelled batches. Uninstall, Experimental
+  Paks and Update All confirmations use the shared `NEO_pop_blit` overlay and
+  replace the footer hints while open.
+- Settings exposes Platform Filter, Experimental Paks (with warning
+  confirmation, session-only), Discover Existing Installs and Info. Info and
+  the detail card share the same wrapped-panel/scrollbar pattern.
 
 ## UpdaterNB
 
