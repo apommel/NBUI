@@ -7,11 +7,13 @@
 #include <strings.h>
 
 #include "http.h"
+#include "defines.h"
 
 #define JSMN_HEADER
 #include "jsmn.h"
 
 #define STOREFRONT_URL "https://raw.githubusercontent.com/LoveRetro/nextui-pak-store/refs/heads/gh-pages/storefront.json"
+#define STOREFRONT_CACHE_PATH USERDATA_PATH "/nextui-pak-store/storefront-cache.json"
 
 static char* read_file(const char* path, size_t* out_size) {
 	FILE* file = fopen(path, "rb");
@@ -38,6 +40,25 @@ static char* read_file(const char* path, size_t* out_size) {
 	return data;
 }
 
+static void write_file(const char* path, const char* data, size_t size) {
+	if (!path || !data || size == 0) return;
+	FILE* file = fopen(path, "wb");
+	if (!file) return;
+	fwrite(data, 1, size, file);
+	fclose(file);
+}
+
+static int try_cache(char** out_data, size_t* out_size) {
+	char* data = read_file(STOREFRONT_CACHE_PATH, out_size);
+	if (!data || !*data) {
+		free(data);
+		return 0;
+	}
+	if (out_data) *out_data = data;
+	else free(data);
+	return 1;
+}
+
 int storefront_fetch_data(char** out_data, size_t* out_size,
 		char* err, size_t err_size) {
 	if (out_data) *out_data = NULL;
@@ -49,26 +70,30 @@ int storefront_fetch_data(char** out_data, size_t* out_size,
 	if (!strncasecmp(source, "http://", 7) || !strncasecmp(source, "https://", 8)) {
 		HTTP_Response* response = HTTP_get(source);
 		if (!response) {
-			if (err) snprintf(err, err_size, "Network request failed");
+			if (try_cache(out_data, out_size)) return 1;
+			if (err) snprintf(err, err_size, "Could not reach the storefront.");
 			return 0;
 		}
 		if (response->http_status != 200 || !response->data) {
-			if (err) {
-				snprintf(err, err_size, "%s (HTTP %d)",
-					response->error ? response->error : "Request failed",
-					response->http_status);
-			}
+			int status = response->http_status;
 			HTTP_freeResponse(response);
+			if (try_cache(out_data, out_size)) return 1;
+			if (err) {
+				if (status > 0) snprintf(err, err_size, "Storefront request failed (HTTP %d).", status);
+				else snprintf(err, err_size, "Could not reach the storefront.");
+			}
 			return 0;
 		}
 		char* copy = malloc(response->size + 1);
 		if (!copy) {
-			if (err) snprintf(err, err_size, "Out of memory");
 			HTTP_freeResponse(response);
+			if (try_cache(out_data, out_size)) return 1;
+			if (err) snprintf(err, err_size, "Out of memory");
 			return 0;
 		}
 		memcpy(copy, response->data, response->size);
 		copy[response->size] = '\0';
+		write_file(STOREFRONT_CACHE_PATH, copy, response->size);
 		if (out_data) *out_data = copy;
 		else free(copy);
 		if (out_size) *out_size = response->size;
