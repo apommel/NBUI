@@ -10,17 +10,33 @@ launcher.
 - Palette, geometry, rounded primitives: `workspace/all/common/neo.h` / `neo.c`
 - Shared chrome: `NEO_header`, `NEO_blitHardwareGroup`, `NEO_blitButtonGroup`,
   `NEO_message`
+- Shared components: `NEO_tag` / `NEO_tag_colored`, `NEO_clock_face_*`,
+  `NEO_border_width`, `NEO_shadow_offset`, `NEO_progress` (rounded progress
+  bar with hard shadow, used by the updater overlay, Battery and Scraper),
+  `NEO_stat_card` (accent tag + large value + caption/progress bar, used by
+  Battery and Scraper), `NEO_value_card` (selectable editor tile with tag +
+  big value, used by Clock), `NEO_fit_text` / `NEO_wrap_text` /
+  `NEO_text_wrapped` (safe UTF-8 truncation and full multi-line wrapping, used
+  by Files), `NEO_list_row` (home-style selectable row with normal, yellow
+  selected and flat inactive states, used by Files), `NEO_spring_ease` /
+  `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms selection bump and
+  overshooting pop-in overlay, used by Files), and `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
+- Battery composition: `workspace/all/battery/battery.c`
+- Block clock composition: `workspace/all/block/block.c`
+- Clock editor composition: `workspace/all/clock/clock.c`
+- Scraper composition: `workspace/all/scraperui/scraperui.c`
+- Files composition: `workspace/all/files/files.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
 
 - Settings > Appearance > **Dark mode** switches the shared Neo palette at
-  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, the
-  in-game pause menus, notifications and screen transitions all follow without
-  per-screen theme code.
+  runtime. `NEO_color` reads `CFG_getDarkMode()`, so NextUI, Settings, Block,
+  Battery, Clock, Scraper, Files, the in-game pause menus, notifications and
+  screen transitions all follow without per-screen theme code.
 - Light keeps cream paper, near-black ink and saturated accents. Dark uses a
   dark blue-gray canvas, warm off-white ink and bright accent cards. Selected
   rows, headers and badges switch to a dedicated dark accent ink so yellow,
@@ -47,6 +63,8 @@ The Neo fonts are loaded once in `GFX_loadSystemFont` as `font.neo`,
 
 - Cards: 12px radius, 3px ink border, 6px hard shadow.
 - Chips/badges: 6px radius.
+- Flat accent tags use `NEO_tag`: 6px radius, shared border, accent-ink label.
+  Neutral tags such as unselected zoom controls use `NEO_tag_colored`.
 - Header: 90px tall; hardware pill: 72px tall; hints: 72px tall.
 - List row: 78px tall; six rows are visible on the Brick. Unselected rows are
   flat text with no separators or floating accent bar; the selected row is the
@@ -172,6 +190,112 @@ For true colours:
 ```sh
 convert raw.png -separate -swap 0,2 -combine corrected.png
 ```
+
+## Battery
+
+`Battery.pak` is the Neo redesign of the battery monitor. It keeps the original
+functionality (history graph, zoom, page scrolling, current level, time since
+charge, remaining charge estimate and longest session) and lays it out as a
+dashboard:
+
+- Header with the shared `TOOLS / BATTERY` title card, hardware pill and a
+  charge-state `NEO_tag` (`CHARGING` in green or `ON BATTERY` in lilac).
+- Four `NEO_stat_card` tiles: Current (with a `NEO_progress` level bar colored
+  by threshold/charging state), Since Charge / Charging For, Remaining
+  (estimate while charging, shown only with enough charging history), and
+  Longest.
+- A full-width usage card with the range title, `4H` / `8H` / `16H` zoom tags,
+  a Discharge (blue) / Charge (green) legend, y-axis percentages, relative
+  x-axis labels, and the logged curve with tinted area fill. The graph is
+  read from `batmon`'s `battery_logs.sqlite` and refreshes while open.
+- `L/R` pages back through older history, `L1/R1` moves the zoom tag left
+  toward 4H / right toward 16H, and `B` exits. Empty history shows an
+  in-chart message instead of a blank plot. Brightness/volume hints use
+  `NEO_blitHardwareHints` while a hardware setting is being adjusted.
+
+## Clock
+
+`Clock.pak` is the Neo date/time editor (separate from the quiet `Block` clock
+display). It keeps the original field editing and validation: `LEFT/RIGHT`
+moves across fields within the current row; `UP/DOWN` moves between the DATE
+and TIME rows, keeping the column where possible; `L1/R1` (or `L2/R2`) adjusts
+the selected value; `SELECT` toggles 12H/24H and persists
+`USERDATA_PATH/show_24hour`; `A` sets the system clock and exits; `B` cancels.
+
+The layout is two tall rows of selectable `NEO_value_card` tiles: three DATE
+cards (lilac tags) and three or four TIME cards (cyan tags, orange AM/PM),
+with the selected field using the yellow selector card and a paper label
+sticker. The header hardware pill omits the clock and the gap carries a
+`12H` / `24H` mode tag. Values use the larger `NEO_ClockFace` display font
+from the shared library.
+
+## Scraper
+
+`Scraper.pak` uses the shared Neo chrome and components throughout. The main
+screen shows Wi-Fi and credential status as `NEO_tag`s above the system list.
+
+While scraping, the screen becomes a game list at main-menu text size
+(`font.neo` rows, `NEO_ROW_H`): the active game is the yellow selected card,
+finished games above it are plain ink, upcoming games below are dimmed with
+`NEO_color_mix`, and the list scrolls to keep the active game centered except
+near the start or end. Under the list, a paper progress card holds two
+`NEO_progress` bars: the current game's progress/percentage and the overall
+`x of y done` count. The finished screen uses four `NEO_stat_card` tiles
+(Matched, Not Found, Skipped, Errors) and a summary card with the target name
+and overall bar.
+
+`scraper.elf --events` emits the plan and progress lines consumed by the UI:
+`@@plan`, `@@item`, `@@progress` (including streamed download bytes through
+`SC_download`), `@@done`, `@@summary` and `@@error`. The HTML/human CLI output
+is unchanged.
+
+Press **X** on the main screen for **Clear cache**, which opens a confirmation
+card and then removes every `.media` folder under `Roms` (metadata and support
+artwork) without touching ROMs or credentials. The finished screen uses only
+**A OK**, which returns to the main screen instead of closing the app.
+
+## Files
+
+`Files.pak` is the Neo two-pane file manager built in `workspace/all/files`
+and launched as `files.elf`; it replaces the old NextCommander pak, which is
+no longer cloned or packaged.
+
+- Two panes each use 2/3 of the screen width. The focused pane is fully in
+  view with the other pane peeking in by one third; the remaining third of
+  the strip is off-screen. `L1/R1` (or `LEFT/RIGHT`) switch panes with the
+  main-UI spring pan, `L2/R2` switch panes and also copy the source pane's
+  current directory/selection into the destination pane. `L2` targets the
+  left pane and `R2` targets the right pane.
+- The home-style rows use the shared `NEO_list_row`: the active row is the
+  yellow selected card with bold accent-ink text, the inactive pane keeps a
+  flat paper cursor card, and selection changes use the 160ms `NEO_shake`
+  bump. Directory names and sizes are right-aligned in `font.label`. Each
+  pane has a paper path bar with a lilac `LEFT` or cyan `RIGHT` tag.
+- `A` enters folders or opens image files in the Neo image viewer, `B` goes
+  up to the parent (highlighting the folder just left), `X` opens the item
+  menu, and the TrimUI/MENU button opens the system menu (`NEW FOLDER`,
+  `FULL CONTROLS`, `CLOSE FILES`, with `NEW FOLDER` selected first). At
+  filesystem root `/`, `B` stays put.
+- Browse hints show `MENU MORE` left of `X ACTIONS` on the left and `B UP` /
+  `A OPEN` on the right; the `L/R` pane switch hint is only described in the
+  `FULL CONTROLS` page. That page lists `L1/R1` pane switching, `L2/R2`
+  switch + folder sync, `X` actions, the `MENU` Files menu, `A/B` open/up
+  and `D-PAD` navigation in paper cards, with `B BACK` returning to Files.
+- The image viewer shows the selected image fit to a paper card under the
+  shared `FILES / IMAGE` header. `L1/R1` (or `LEFT/RIGHT`) steps through the
+  other images in the same folder, updating the pane selection, and `B`
+  closes the viewer.
+- The `X` item menu is an overlay card with the shared pop spring
+  (`NEO_pop_blit`), showing the item's full name wrapped onto as many lines as
+  needed (`NEO_wrap_text`), a `FILE` or `FOLDER` tag, and yellow card options:
+  `COPY TO OTHER PANE`, `MOVE TO OTHER PANE`, `RENAME`, `DELETE`. Delete asks
+  for confirmation first.
+- Copy, move, delete and rename use native recursive POSIX file operations,
+  refuse to copy/move a folder inside itself, refuse collisions instead of
+  overwriting, and refresh both panes afterwards. Rename and New Folder open
+  the Neo on-screen keyboard (lowercase/uppercase/symbol layouts, `SHIFT`,
+  `SYM`, `SPACE`, `DEL`, `OK`; `A` type, `B` delete, `X` save, `Y` cancel,
+  `SELECT` cycles layouts).
 
 ## UpdaterNB
 

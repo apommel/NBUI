@@ -70,6 +70,18 @@
             "envFile": "${workspaceFolder}/.env_desktop",
         },
         {
+            "name": "App: Block",
+            "request": "launch",
+            "type": "cppdbg",
+            "osx": {
+              "MIMode": "lldb"
+            },
+            "cwd": "${workspaceFolder}/workspace/all/block/build/desktop",
+            "program": "${workspaceFolder}/workspace/all/block/build/desktop/block.elf",
+            "preLaunchTask": "make desktop",
+            "envFile": "${workspaceFolder}/.env_desktop",
+        },
+        {
             "name": "App: Gametimectl",
             "request": "launch",
             "type": "cppdbg",

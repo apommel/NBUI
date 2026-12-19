@@ -102,6 +102,8 @@ ifneq ($(PLATFORM), desktop)
 	cp ./workspace/all/scraper/build/$(PLATFORM)/scraper.elf ./build/SYSTEM/$(PLATFORM)/bin/
 	cp ./workspace/all/scraperui/build/$(PLATFORM)/scraperui.elf ./build/EXTRAS/Tools/$(PLATFORM)/Scraper.pak/
 	cp ./workspace/all/clock/build/$(PLATFORM)/clock.elf ./build/EXTRAS/Tools/$(PLATFORM)/Clock.pak/
+	cp ./workspace/all/block/build/$(PLATFORM)/block.elf ./build/EXTRAS/Tools/$(PLATFORM)/Block.pak/
+	cp ./workspace/all/files/build/$(PLATFORM)/files.elf ./build/EXTRAS/Tools/$(PLATFORM)/Files.pak/
 	cp ./workspace/all/minput/build/$(PLATFORM)/minput.elf ./build/EXTRAS/Tools/$(PLATFORM)/Input.pak/
 	cp ./workspace/all/settings/build/$(PLATFORM)/settings.elf ./build/EXTRAS/Tools/$(PLATFORM)/Settings.pak/
 	cp ./workspace/all/settings/build/$(PLATFORM)/settings.elf ./build/EXTRAS/Tools/$(PLATFORM)/UpdaterNB.pak/updaternb

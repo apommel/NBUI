@@ -34,8 +34,7 @@
 #define SCRAPER_CREDENTIALS SHARED_USERDATA_PATH "/screenscraper.txt"
 #define CREDENTIALS_HELP "Request dev keys at screenscraper.fr"
 #define MAX_TARGETS 40
-#define MAX_LINES 7
-#define VISIBLE_ROWS 8
+#define VISIBLE_GAMES 5
 
 typedef struct {
 	char label[160];
@@ -43,8 +42,15 @@ typedef struct {
 	int roms;
 } ScrapeTarget;
 
+typedef struct {
+	char label[200];
+	int state; // 0 = upcoming, 1 = active, 2 = done
+	int progress;
+} ScrapeGame;
+
 typedef enum {
 	UI_MAIN,
+	UI_CONFIRM,
 	UI_SETUP,
 	UI_RUNNING,
 	UI_DONE,
@@ -58,21 +64,42 @@ static int scroll;
 static UiState state = UI_MAIN;
 
 static char notice[256];
-static char summary[512];
-static char lines[MAX_LINES][512];
-static int line_count;
-static char line_buffer[1024];
+static int notice_ok;
+static char last_target_label[200];
+static char line_buffer[2048];
 static int line_length;
+
+static ScrapeGame* games;
+static int game_count;
+static int game_capacity;
+static int active_game;
+static int has_active;
+static int done_games;
+static int result_matched;
+static int result_not_found;
+static int result_skipped;
+static int result_errors;
+static int have_summary;
+static int summary_scanned;
+static int summary_matched;
+static int summary_not_found;
+static int summary_skipped;
+static int summary_images;
+static int summary_errors;
 
 static pid_t child_pid = -1;
 static int child_fd = -1;
-static Uint32 child_start;
 static int child_canceled;
 static int child_exit_code;
 static int child_reaped;
-static int spinner;
 
 static void set_notice(const char* text) {
+	notice_ok = 0;
+	snprintf(notice, sizeof(notice), "%s", text ? text : "");
+}
+
+static void set_notice_ok(const char* text) {
+	notice_ok = 1;
 	snprintf(notice, sizeof(notice), "%s", text ? text : "");
 }
 
@@ -374,23 +401,216 @@ static void load_targets(void) {
 	if (target_count > 1) qsort(&targets[1], (size_t)target_count - 1, sizeof(ScrapeTarget), compare_targets);
 }
 
-static void clear_lines(void) {
-	line_count = 0;
-	line_length = 0;
-	line_buffer[0] = '\0';
-	summary[0] = '\0';
+static int cache_clear_failed = 0;
+
+static int remove_cache_tree(const char* path) {
+	struct stat st;
+	if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+	DIR* dir = opendir(path);
+	if (!dir) return -1;
+	int failed = 0;
+	struct dirent* entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+		char child[1024];
+		snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+		struct stat child_st;
+		if (lstat(child, &child_st) != 0) continue;
+		if (S_ISDIR(child_st.st_mode)) {
+			if (remove_cache_tree(child) != 0) failed = 1;
+		}
+		else if (unlink(child) != 0) {
+			failed = 1;
+		}
+	}
+	closedir(dir);
+	if (rmdir(path) != 0) failed = 1;
+	return failed ? -1 : 0;
 }
 
-static void add_line(const char* text) {
-	if (!text || !text[0]) return;
-	if (line_count < MAX_LINES) {
-		snprintf(lines[line_count++], sizeof(lines[0]), "%s", text);
+static int clear_cache_in(const char* directory) {
+	DIR* dir = opendir(directory);
+	if (!dir) return 0;
+	int removed = 0;
+	struct dirent* entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+		char path[1024];
+		snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name);
+		struct stat st;
+		if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+		if (!strcmp(entry->d_name, ".media")) {
+			if (remove_cache_tree(path) == 0) removed++;
+			else cache_clear_failed = 1;
+		}
+		else {
+			removed += clear_cache_in(path);
+		}
+	}
+	closedir(dir);
+	return removed;
+}
+
+static void clear_scraper_cache(void) {
+	cache_clear_failed = 0;
+	int removed = clear_cache_in(ROMS_PATH);
+	if (cache_clear_failed) {
+		set_notice("Could not clear all scraper cache folders.");
+	}
+	else if (removed > 0) {
+		char msg[128];
+		snprintf(msg, sizeof(msg), "Scraper cache cleared (%d %s).",
+			removed, removed == 1 ? "folder" : "folders");
+		set_notice_ok(msg);
 	}
 	else {
-		for (int i = 1; i < MAX_LINES; i++) snprintf(lines[i - 1], sizeof(lines[0]), "%s", lines[i]);
-		snprintf(lines[MAX_LINES - 1], sizeof(lines[0]), "%s", text);
+		set_notice_ok("Scraper cache was already empty.");
 	}
-	if (!strncmp(text, "Summary:", 8)) snprintf(summary, sizeof(summary), "%s", text);
+	load_targets();
+	if (selected >= target_count) selected = target_count > 0 ? target_count - 1 : 0;
+	if (selected < 0) selected = 0;
+	scroll = 0;
+}
+
+static void reset_scrape_state(void) {
+	free(games);
+	games = NULL;
+	game_count = 0;
+	game_capacity = 0;
+	active_game = 0;
+	has_active = 0;
+	done_games = 0;
+	result_matched = 0;
+	result_not_found = 0;
+	result_skipped = 0;
+	result_errors = 0;
+	have_summary = 0;
+	summary_scanned = 0;
+	summary_matched = 0;
+	summary_not_found = 0;
+	summary_skipped = 0;
+	summary_images = 0;
+	summary_errors = 0;
+	line_length = 0;
+	line_buffer[0] = '\0';
+}
+
+static void reserve_games(int capacity) {
+	if (capacity <= game_capacity) return;
+	int next = game_capacity ? game_capacity : 32;
+	while (next < capacity) next *= 2;
+	ScrapeGame* grown = realloc(games, sizeof(ScrapeGame) * (size_t)next);
+	if (!grown) return;
+	games = grown;
+	game_capacity = next;
+}
+
+static void game_display_name(const char* path, char* out, size_t size) {
+	const char* base = baseName(path ? path : "");
+	char copy[256];
+	snprintf(copy, sizeof(copy), "%s", base);
+	char* dot = strrchr(copy, '.');
+	if (dot && dot != copy && dot[1]) *dot = '\0';
+	char* name = copy;
+	trimSortingMeta(&name);
+	snprintf(out, size, "%s", name[0] ? name : base);
+}
+
+static void append_game(const char* path) {
+	reserve_games(game_count + 1);
+	if (game_count >= game_capacity) return;
+	ScrapeGame* game = &games[game_count];
+	memset(game, 0, sizeof(*game));
+	game_display_name(path, game->label, sizeof(game->label));
+	game_count++;
+}
+
+static const char* skip_spaces(const char* text) {
+	while (*text == ' ' || *text == '\t') text++;
+	return text;
+}
+
+static void handle_event_line(const char* line) {
+	if (!line || !line[0]) return;
+	if (!strncmp(line, "@@plan ", 7)) {
+		reserve_games(atoi(skip_spaces(line + 7)));
+		return;
+	}
+	if (!strncmp(line, "@@item ", 7)) {
+		const char* p = skip_spaces(line + 7);
+		char* end = NULL;
+		long index = strtol(p, &end, 10);
+		if (end == p) return;
+		p = skip_spaces(end);
+		if (!*p) return;
+		if (index >= 1 && index <= game_count) {
+			game_display_name(p, games[index - 1].label, sizeof(games[index - 1].label));
+		}
+		else {
+			append_game(p);
+		}
+		return;
+	}
+	if (!strncmp(line, "@@progress ", 11)) {
+		const char* p = skip_spaces(line + 11);
+		char* end = NULL;
+		long index = strtol(p, &end, 10);
+		if (end == p) return;
+		p = skip_spaces(end);
+		long percent = strtol(p, &end, 10);
+		if (end == p) return;
+		int slot = (int)index - 1;
+		if (slot < 0 || slot >= game_count) return;
+		ScrapeGame* game = &games[slot];
+		game->state = 1;
+		if (percent < 0) percent = 0;
+		if (percent > 100) percent = 100;
+		game->progress = (int)percent;
+		active_game = slot;
+		has_active = 1;
+		return;
+	}
+	if (!strncmp(line, "@@done ", 7)) {
+		const char* p = skip_spaces(line + 7);
+		char* end = NULL;
+		long index = strtol(p, &end, 10);
+		if (end == p) return;
+		p = skip_spaces(end);
+		char result[32];
+		snprintf(result, sizeof(result), "%s", p);
+		int slot = (int)index - 1;
+		if (slot < 0 || slot >= game_count) return;
+		ScrapeGame* game = &games[slot];
+		if (game->state != 2) {
+			game->state = 2;
+			done_games++;
+			if (!strcmp(result, "matched")) result_matched++;
+			else if (!strcmp(result, "not_found")) result_not_found++;
+			else if (!strcmp(result, "skipped")) result_skipped++;
+			else if (!strcmp(result, "error")) result_errors++;
+		}
+		game->progress = 100;
+		if (has_active && active_game == slot && slot + 1 < game_count)
+			active_game = slot + 1;
+		return;
+	}
+	if (!strncmp(line, "@@summary ", 10)) {
+		int scanned = 0, matched = 0, not_found = 0, skipped = 0, images = 0, errors = 0;
+		if (sscanf(line + 10, "%d %d %d %d %d %d",
+				&scanned, &matched, &not_found, &skipped, &images, &errors) == 6) {
+			have_summary = 1;
+			summary_scanned = scanned;
+			summary_matched = matched;
+			summary_not_found = not_found;
+			summary_skipped = skipped;
+			summary_images = images;
+			summary_errors = errors;
+		}
+		return;
+	}
+	if (!strncmp(line, "@@error ", 8)) {
+		set_notice(skip_spaces(line + 8));
+	}
 }
 
 static void feed_output(const char* data, size_t length) {
@@ -399,7 +619,7 @@ static void feed_output(const char* data, size_t length) {
 		if (c == '\n' || c == '\r') {
 			if (line_length > 0) {
 				line_buffer[line_length] = '\0';
-				add_line(line_buffer);
+				handle_event_line(line_buffer);
 				line_length = 0;
 			}
 		}
@@ -446,17 +666,20 @@ static void finish_child(void) {
 	if (child_reaped) {
 		if (line_length > 0) {
 			line_buffer[line_length] = '\0';
-			add_line(line_buffer);
+			handle_event_line(line_buffer);
 			line_length = 0;
 		}
+		if (!child_canceled && !have_summary && !notice[0] && child_exit_code != 0)
+			set_notice("Scraper exited unexpectedly.");
 		state = UI_DONE;
 		child_pid = -1;
 	}
 }
 
 static void start_scrape(const ScrapeTarget* target) {
-	clear_lines();
+	reset_scrape_state();
 	set_notice("");
+	snprintf(last_target_label, sizeof(last_target_label), "%s", target->label);
 	child_canceled = 0;
 	child_exit_code = 0;
 	child_reaped = 0;
@@ -483,10 +706,10 @@ static void start_scrape(const ScrapeTarget* target) {
 		close(pipe_fds[0]);
 		close(pipe_fds[1]);
 		if (target->filter[0]) {
-			execl(SCRAPER_PATH, "scraper.elf", "--system", target->filter, "--verbose", NULL);
+			execl(SCRAPER_PATH, "scraper.elf", "--system", target->filter, "--events", NULL);
 		}
 		else {
-			execl(SCRAPER_PATH, "scraper.elf", "--verbose", NULL);
+			execl(SCRAPER_PATH, "scraper.elf", "--events", NULL);
 		}
 		_exit(127);
 	}
@@ -496,7 +719,6 @@ static void start_scrape(const ScrapeTarget* target) {
 	child_fd = pipe_fds[0];
 	int flags = fcntl(child_fd, F_GETFL, 0);
 	if (flags >= 0) fcntl(child_fd, F_SETFL, flags | O_NONBLOCK);
-	child_start = SDL_GetTicks();
 	state = UI_RUNNING;
 }
 
@@ -521,42 +743,52 @@ static void cleanup_child(void) {
 	}
 }
 
-static void draw_status_line(int y) {
+static void draw_status_tags(int x, int y) {
+	int h = SCALE1(12);
+	int gap = SCALE1(3);
 	int strength = PLAT_connectionStrength();
-	const char* wifi = strength > SIGNAL_STRENGTH_OFF ? "Wi-Fi: ON" : "Wi-Fi: OFF";
-	uint32_t wifi_color = strength > SIGNAL_STRENGTH_OFF ? NEO_color(NEO_GREEN) : NEO_color(NEO_RED);
-	const char* cred = "Credentials: OK";
-	uint32_t cred_color = NEO_color(NEO_GREEN);
+	int online = strength > SIGNAL_STRENGTH_OFF;
+	x += NEO_tag(screen, font.label, online ? "WI-FI ON" : "NO WI-FI", x, y, h,
+		NEO_color(online ? NEO_GREEN : NEO_RED)) + gap;
+
+	const char* cred = "CREDENTIALS OK";
+	uint32_t fill = NEO_color(NEO_GREEN);
 	if (credentials_status == CREDENTIALS_MISSING) {
-		cred = "Credentials: MISSING";
-		cred_color = NEO_color(NEO_RED);
+		cred = "CREDENTIALS MISSING";
+		fill = NEO_color(NEO_RED);
 	}
 	else if (credentials_status == CREDENTIALS_INCOMPLETE) {
-		cred = "Credentials: INCOMPLETE";
-		cred_color = NEO_color(NEO_YELLOW);
+		cred = "CREDENTIALS INCOMPLETE";
+		fill = NEO_color(NEO_YELLOW);
 	}
 	else if (credentials_status == CREDENTIALS_BUILTIN) {
-		cred = "Credentials: BUILT-IN";
-		cred_color = NEO_color(NEO_GREEN);
+		cred = "CREDENTIALS BUILT-IN";
+		fill = NEO_color(NEO_GREEN);
 	}
-
-	NEO_text(screen, font.label, wifi, SCALE1(PADDING), y, screen->w / 2, wifi_color, -1);
-	NEO_text(screen, font.label, cred, screen->w / 2, y, screen->w / 2 - SCALE1(PADDING), cred_color, 1);
+	NEO_tag(screen, font.label, cred, x, y, h, fill);
 }
 
-static void draw_main(void) {
+static void draw_main(int show_hints) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
 	int hardware_w = NEO_blitHardwareGroup(screen, 0);
-	NEO_header(screen, "TOOL", "SCRAPER", screen->w - pad - hardware_w - SCALE1(12));
+	NEO_header(screen, "TOOLS / SCRAPER", "SCRAPER", screen->w - pad - hardware_w - SCALE1(12));
 
-	int status_y = pad + NEO_HEADER_H + SCALE1(2);
-	draw_status_line(status_y);
-	int list_top = status_y + SCALE1(16);
-	int list_h = screen->h - list_top - SCALE1(PADDING + PILL_SIZE + 8);
-	int rows = list_h / NEO_ROW_H;
+	int tag_h = SCALE1(12);
+	int tag_y = pad + NEO_HEADER_H + SCALE1(4);
+	draw_status_tags(pad, tag_y);
+
+	int list_top = tag_y + tag_h + SCALE1(4);
+	int content_bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
+	int notice_h = TTF_FontHeight(font.label);
+	int notice_y = content_bottom - notice_h;
+	int online = PLAT_connectionStrength() > SIGNAL_STRENGTH_OFF;
+	const char* warning = notice[0] ? notice : (!online ? "No Wi-Fi. Connect in Quick Menu." : NULL);
+	int list_bottom = warning ? notice_y - SCALE1(2) : content_bottom;
+
+	int rows = (list_bottom - list_top) / NEO_ROW_H;
 	if (rows < 1) rows = 1;
-	if (rows > VISIBLE_ROWS) rows = VISIBLE_ROWS;
+	if (rows > 10) rows = 10;
 	if (selected < scroll) scroll = selected;
 	if (selected >= scroll + rows) scroll = selected - rows + 1;
 
@@ -565,37 +797,77 @@ static void draw_main(void) {
 		if (index >= target_count) break;
 		int y = list_top + i * NEO_ROW_H;
 		SDL_Rect row = {pad, y, screen->w - pad * 2, NEO_ROW_H};
-		char fitted[256];
-		int text_w = row.w - SCALE1(90);
-		fit_text(font.neoBold, targets[index].label, fitted, text_w);
-		if (index == selected) {
-			NEO_card(screen, row, NEO_color(NEO_ROLE_SELECT), MAX(3, SCALE1(1)), MAX(5, SCALE1(2)));
-			NEO_text(screen, font.neoBold, fitted, row.x + SCALE1(10),
-				row.y + (row.h - TTF_FontHeight(font.neoBold)) / 2,
-				text_w, NEO_color(NEO_ACCENT_INK), -1);
-		}
-		else {
-			NEO_text(screen, font.neo, fitted, row.x + SCALE1(10),
-				row.y + (row.h - TTF_FontHeight(font.neo)) / 2,
-				text_w, NEO_color(NEO_INK), -1);
-		}
+		int is_selected = index == selected;
+		TTF_Font* row_font = is_selected ? font.neoBold : font.neo;
+		uint32_t text_color = NEO_color(is_selected ? NEO_ACCENT_INK : NEO_INK);
+
 		char count[32];
 		snprintf(count, sizeof(count), "%d", targets[index].roms);
-		NEO_text(screen, font.label, count, row.x + row.w - SCALE1(48),
+		int count_w = NEO_text_width(font.label, count);
+		int text_w = row.w - SCALE1(8) * 2 - count_w - SCALE1(6);
+		char fitted[256];
+		fit_text(row_font, targets[index].label, fitted, text_w);
+		if (is_selected)
+			NEO_card(screen, row, NEO_color(NEO_ROLE_SELECT),
+				NEO_border_width(), NEO_shadow_offset());
+		NEO_text(screen, row_font, fitted, row.x + SCALE1(8),
+			row.y + (row.h - TTF_FontHeight(row_font)) / 2,
+			0, text_color, -1);
+		NEO_text(screen, font.label, count, row.x + row.w - SCALE1(8),
 			row.y + (row.h - TTF_FontHeight(font.label)) / 2,
-			SCALE1(38), index == selected ? NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK_SOFT), 1);
+			0, NEO_color(is_selected ? NEO_ACCENT_INK : NEO_INK_SOFT), 1);
 	}
 
-	if (notice[0]) {
-		NEO_text(screen, font.label, notice, pad, screen->h - SCALE1(PADDING + PILL_SIZE + 22),
-			screen->w - pad * 2, NEO_color(NEO_RED), -1);
+	if (warning) {
+		char fitted[256];
+		fit_text(font.label, warning, fitted, screen->w - pad * 2);
+		uint32_t color = notice[0] && notice_ok ? NEO_color(NEO_GREEN) : NEO_color(NEO_RED);
+		NEO_text(screen, font.label, fitted, pad, notice_y, 0, color, -1);
 	}
-	else if (PLAT_connectionStrength() <= SIGNAL_STRENGTH_OFF) {
-		NEO_text(screen, font.label, "No Wi-Fi. Connect in Quick Menu.", pad,
-			screen->h - SCALE1(PADDING + PILL_SIZE + 22),
-			screen->w - pad * 2, NEO_color(NEO_RED), -1);
+	if (show_hints) {
+		NEO_blitButtonGroup((char*[]){ "X","CLEAR CACHE", NULL }, 0, screen, 0);
+		NEO_blitButtonGroup((char*[]){ "B","BACK", "Y","SETUP", "A","SCRAPE", NULL }, 1, screen, 1);
 	}
-	NEO_blitButtonGroup((char*[]){ "B","BACK", "Y","SETUP", "A","SCRAPE", NULL }, 1, screen, 1);
+}
+
+static void draw_clear_confirm(void) {
+	draw_main(0);
+	NEO_fill_alpha(screen, (SDL_Rect){0, 0, screen->w, screen->h}, 0x00000088);
+	int pad = SCALE1(PADDING);
+	int inner = SCALE1(5);
+	int card_w = MIN(screen->w - pad * 2, SCALE1(190));
+	int tag_h = SCALE1(11);
+	int title_h = TTF_FontHeight(font.neoBold);
+	int body_h = TTF_FontHeight(font.label);
+	int line_gap = SCALE1(2);
+	const char* lines[] = {
+		"Removes every .media folder under Roms:",
+		"all scraped metadata and support artwork.",
+		"Your ROMs and credentials are kept.",
+		"Scrape again to rebuild from scratch."
+	};
+	int line_count = 4;
+	int content_h = tag_h + SCALE1(3) + title_h + SCALE1(3) +
+		line_count * body_h + (line_count - 1) * line_gap;
+	int card_h = content_h + inner * 2;
+	SDL_Rect card = {(screen->w - card_w) / 2, (screen->h - card_h) / 2, card_w, card_h};
+	NEO_card(screen, card, NEO_color(NEO_PAPER), NEO_border_width(), NEO_shadow_offset());
+	int x = card.x + inner;
+	int y = card.y + inner;
+	int inner_w = card.w - inner * 2;
+	NEO_tag(screen, font.label, "CLEAR CACHE", x, y, tag_h, NEO_color(NEO_ORANGE));
+	y += tag_h + SCALE1(3);
+	char fitted[256];
+	fit_text(font.neoBold, "Remove all scraped data?", fitted, inner_w);
+	NEO_text(screen, font.neoBold, fitted, x, y, 0, NEO_color(NEO_INK), -1);
+	y += title_h + SCALE1(3);
+	for (int i = 0; i < line_count; i++) {
+		fit_text(font.label, lines[i], fitted, inner_w);
+		uint32_t color = i < 2 ? NEO_color(NEO_INK) : NEO_color(NEO_INK_SOFT);
+		NEO_text(screen, font.label, fitted, x, y, 0, color, -1);
+		y += body_h + line_gap;
+	}
+	NEO_blitButtonGroup((char*[]){ "B","CANCEL", "A","CLEAR", NULL }, 1, screen, 1);
 }
 
 #if SC_HAS_BUILTIN_CREDENTIALS
@@ -603,15 +875,15 @@ static void draw_setup(void) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
 	int hardware_w = NEO_blitHardwareGroup(screen, 0);
-	NEO_header(screen, "SCRAPER", "SETUP", screen->w - pad - hardware_w - SCALE1(12));
+	NEO_header(screen, "TOOLS / SCRAPER", "SETUP", screen->w - pad - hardware_w - SCALE1(12));
 
 	TTF_Font* body = font.label;
 	TTF_Font* section = font.neoSmall;
 	int body_h = TTF_FontHeight(body);
 	int section_h = TTF_FontHeight(section);
-	int y = pad + NEO_HEADER_H + SCALE1(4);
-	draw_status_line(y);
-	y += TTF_FontHeight(font.label) + SCALE1(4);
+	int tag_y = pad + NEO_HEADER_H + SCALE1(4);
+	draw_status_tags(pad, tag_y);
+	int y = tag_y + SCALE1(12) + SCALE1(4);
 
 	int body_w = screen->w - pad * 2;
 	int inset = pad + SCALE1(10);
@@ -649,15 +921,15 @@ static void draw_setup(void) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
 	int hardware_w = NEO_blitHardwareGroup(screen, 0);
-	NEO_header(screen, "SCRAPER", "SETUP", screen->w - pad - hardware_w - SCALE1(12));
+	NEO_header(screen, "TOOLS / SCRAPER", "SETUP", screen->w - pad - hardware_w - SCALE1(12));
 
 	TTF_Font* body = font.label;
 	TTF_Font* section = font.neoSmall;
 	int body_h = TTF_FontHeight(body);
 	int section_h = TTF_FontHeight(section);
-	int y = pad + NEO_HEADER_H + SCALE1(4);
-	draw_status_line(y);
-	y += TTF_FontHeight(font.label) + SCALE1(4);
+	int tag_y = pad + NEO_HEADER_H + SCALE1(4);
+	draw_status_tags(pad, tag_y);
+	int y = tag_y + SCALE1(12) + SCALE1(4);
 
 	int body_w = screen->w - pad * 2;
 	int inset = pad + SCALE1(10);
@@ -696,29 +968,102 @@ static void draw_running(void) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
 	int hardware_w = NEO_blitHardwareGroup(screen, 0);
-	char title[160];
-	snprintf(title, sizeof(title), "%s", selected >= 0 && selected < target_count ? targets[selected].label : "SCRAPER");
-	NEO_header(screen, "SCRAPER", title, screen->w - pad - hardware_w - SCALE1(12));
+	const char* title = last_target_label[0] ? last_target_label : "SCRAPING";
+	NEO_header(screen, "TOOLS / SCRAPER", title, screen->w - pad - hardware_w - SCALE1(12));
 
-	int y = pad + NEO_HEADER_H + SCALE1(12);
-	int elapsed = (int)((SDL_GetTicks() - child_start) / 1000);
-	char status[128];
-	snprintf(status, sizeof(status), "Working... %ds", elapsed);
-	NEO_text(screen, font.neoBold, status, pad, y, screen->w - pad * 2 - SCALE1(40), NEO_color(NEO_INK), -1);
-	const char* spin[] = { "|", "/", "-", "\\" };
-	NEO_text(screen, font.neoBold, spin[spinner % 4], screen->w - pad - SCALE1(24), y, SCALE1(24), NEO_color(NEO_YELLOW), 1);
+	int content_x = pad;
+	int content_w = screen->w - pad * 2;
+	int content_top = pad + NEO_HEADER_H + SCALE1(6);
+	int content_bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
+	int row_h = NEO_ROW_H;
+	int card_h = SCALE1(36);
+	int gap = SCALE1(4);
+	int visible = VISIBLE_GAMES;
+	int available = content_bottom - card_h - gap - content_top;
+	if (available < row_h) available = row_h;
+	if (visible * row_h > available) {
+		visible = available / row_h;
+		if (visible < 1) visible = 1;
+	}
+	int list_top = content_top;
+	int list_h = visible * row_h;
+	int card_y = content_bottom - card_h;
 
-	y += SCALE1(30);
-	for (int i = 0; i < line_count; i++) {
+	int start = 0;
+	if (has_active && game_count > 0) {
+		start = active_game - visible / 2;
+		if (start < 0) start = 0;
+		if (start + visible > game_count) start = game_count - visible;
+		if (start < 0) start = 0;
+	}
+
+	uint32_t dim_color = NEO_color_mix(NEO_color(NEO_INK), NEO_color(NEO_BG), 0.55f);
+	for (int i = 0; i < visible; i++) {
+		int index = start + i;
+		if (index >= game_count) break;
+		int y = list_top + i * row_h;
+		SDL_Rect row = {content_x, y, content_w, row_h};
+		ScrapeGame* game = &games[index];
+		int is_active = has_active && index == active_game;
+		TTF_Font* row_font = is_active ? font.neoBold : font.neo;
+		uint32_t color;
+		if (is_active) color = NEO_color(NEO_ACCENT_INK);
+		else if (game->state == 2 || index < active_game) color = NEO_color(NEO_INK);
+		else color = dim_color;
+		if (is_active)
+			NEO_card(screen, row, NEO_color(NEO_ROLE_SELECT),
+				NEO_border_width(), NEO_shadow_offset());
+		int text_x = row.x + SCALE1(8);
+		int text_w = row.w - SCALE1(8) * 2 - (is_active ? SCALE1(10) : 0);
 		char fitted[256];
-		fit_text(font.neoSmall, lines[i], fitted, screen->w - pad * 2);
-		NEO_text(screen, font.neoSmall, fitted, pad, y, screen->w - pad * 2,
-			NEO_color(i == line_count - 1 ? NEO_INK : NEO_INK_SOFT), -1);
-		y += TTF_FontHeight(font.neoSmall) + SCALE1(3);
+		fit_text(row_font, game->label, fitted, text_w);
+		NEO_text(screen, row_font, fitted, text_x,
+			row.y + (row.h - TTF_FontHeight(row_font)) / 2,
+			0, color, -1);
 	}
-	if (line_count == 0) {
-		NEO_text(screen, font.neoSmall, "Starting scraper...", pad, y, screen->w - pad * 2, NEO_color(NEO_INK_SOFT), -1);
+	if (game_count == 0) {
+		const char* waiting = notice[0] ? notice : "Preparing game list...";
+		NEO_text(screen, font.neo, waiting, content_x,
+			list_top + (list_h - TTF_FontHeight(font.neo)) / 2,
+			content_w, NEO_color(NEO_INK_SOFT), 0);
 	}
+
+	SDL_Rect card = {content_x, card_y, content_w, card_h};
+	NEO_card(screen, card, NEO_color(NEO_PAPER), NEO_border_width(), NEO_shadow_offset());
+	int inner = SCALE1(4);
+	int col_gap = SCALE1(6);
+	int col_w = (card.w - inner * 2 - col_gap) / 2;
+	int label_h = TTF_FontHeight(font.label);
+	int bar_h = SCALE1(10);
+	int label_gap = SCALE1(2);
+	int block_h = label_h + label_gap + bar_h;
+	int block_y = card.y + (card.h - block_h) / 2;
+	int col1_x = card.x + inner;
+	int col2_x = col1_x + col_w + col_gap;
+
+	int current_percent = 0;
+	if (has_active && active_game >= 0 && active_game < game_count)
+		current_percent = games[active_game].progress;
+	if (current_percent < 0) current_percent = 0;
+	if (current_percent > 100) current_percent = 100;
+	char pct_text[16];
+	snprintf(pct_text, sizeof(pct_text), "%d%%", current_percent);
+	NEO_text(screen, font.label, "CURRENT GAME", col1_x, block_y, 0, NEO_color(NEO_INK_SOFT), -1);
+	NEO_text(screen, font.label, pct_text, col1_x + col_w, block_y, 0, NEO_color(NEO_INK), 1);
+	NEO_progress(screen, (SDL_Rect){col1_x, block_y + label_h + label_gap, col_w, bar_h},
+		current_percent, NEO_color(NEO_YELLOW));
+
+	int total = game_count;
+	int done = done_games;
+	if (done > total) done = total;
+	int overall_percent = total > 0 ? done * 100 / total : 0;
+	char overall_text[48];
+	snprintf(overall_text, sizeof(overall_text), "%d of %d done", done, total);
+	NEO_text(screen, font.label, "OVERALL", col2_x, block_y, 0, NEO_color(NEO_INK_SOFT), -1);
+	NEO_text(screen, font.label, overall_text, col2_x + col_w, block_y, 0, NEO_color(NEO_INK), 1);
+	NEO_progress(screen, (SDL_Rect){col2_x, block_y + label_h + label_gap, col_w, bar_h},
+		overall_percent, NEO_color(NEO_GREEN));
+
 	NEO_blitButtonGroup((char*[]){ "B","STOP", NULL }, 1, screen, 1);
 }
 
@@ -726,31 +1071,119 @@ static void draw_done(void) {
 	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
 	int pad = SCALE1(PADDING);
 	int hardware_w = NEO_blitHardwareGroup(screen, 0);
-	NEO_header(screen, "SCRAPER", child_canceled ? "STOPPED" : "FINISHED", screen->w - pad - hardware_w - SCALE1(12));
+	NEO_header(screen, "TOOLS / SCRAPER", child_canceled ? "STOPPED" : "FINISHED",
+		screen->w - pad - hardware_w - SCALE1(12));
 
-	int y = pad + NEO_HEADER_H + SCALE1(12);
-	if (summary[0]) {
-		const char* text = summary;
-		if (!strncmp(text, "Summary: ", 9)) text += 9;
-		char fitted[256];
-		fit_text(font.neoSmall, text, fitted, screen->w - pad * 2);
-		NEO_text(screen, font.neoSmall, fitted, pad, y, screen->w - pad * 2, NEO_color(NEO_INK), -1);
-		y += TTF_FontHeight(font.neoSmall) + SCALE1(8);
+	int content_x = pad;
+	int content_w = screen->w - pad * 2;
+	int content_top = pad + NEO_HEADER_H + SCALE1(6);
+	int content_bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
+	int gap = SCALE1(5);
+	int stat_h = SCALE1(50);
+	int stat_w = (content_w - gap * 3) / 4;
+
+	int matched = have_summary ? summary_matched : result_matched;
+	int not_found = have_summary ? summary_not_found : result_not_found;
+	int skipped = have_summary ? summary_skipped : result_skipped;
+	int errors = have_summary ? summary_errors : result_errors;
+	int images = have_summary ? summary_images : 0;
+	int scanned = have_summary ? summary_scanned : game_count;
+
+	SDL_Rect cards[4];
+	for (int i = 0; i < 4; i++) {
+		cards[i].x = content_x + i * (stat_w + gap);
+		cards[i].y = content_top;
+		cards[i].w = stat_w;
+		cards[i].h = stat_h;
 	}
+	cards[3].w = content_x + content_w - cards[3].x;
+
+	char value[32];
+	char caption[64];
+	snprintf(value, sizeof(value), "%d", matched);
+	if (images == 1) snprintf(caption, sizeof(caption), "1 image");
+	else snprintf(caption, sizeof(caption), "%d images", images);
+	NEO_StatCard matched_card = {
+		.label = "MATCHED", .value = value, .caption = caption,
+		.accent = NEO_color(NEO_GREEN), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[0], &matched_card);
+
+	snprintf(value, sizeof(value), "%d", not_found);
+	NEO_StatCard not_found_card = {
+		.label = "NOT FOUND", .value = value, .caption = "no match",
+		.accent = NEO_color(NEO_ORANGE), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[1], &not_found_card);
+
+	snprintf(value, sizeof(value), "%d", skipped);
+	NEO_StatCard skipped_card = {
+		.label = "SKIPPED", .value = value, .caption = "already scraped",
+		.accent = NEO_color(NEO_LILAC), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[2], &skipped_card);
+
+	snprintf(value, sizeof(value), "%d", errors);
+	NEO_StatCard errors_card = {
+		.label = "ERRORS", .value = value, .caption = errors ? "check connection" : "none",
+		.accent = NEO_color(NEO_RED), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[3], &errors_card);
+
+	int card_y = content_top + stat_h + gap;
+	int card_h = content_bottom - card_y;
+	SDL_Rect summary_card = {content_x, card_y, content_w, card_h};
+	NEO_card(screen, summary_card, NEO_color(NEO_PAPER), NEO_border_width(), NEO_shadow_offset());
+	int inner = SCALE1(5);
+	int x = summary_card.x + inner;
+	int y = summary_card.y + inner;
+	int inner_w = summary_card.w - inner * 2;
+
+	const char* kicker = child_canceled ? "SCRAPE STOPPED" :
+		(errors ? "SCRAPE FINISHED WITH ERRORS" : "SCRAPE COMPLETE");
+	NEO_text(screen, font.label, kicker, x, y, 0, NEO_color(NEO_INK_SOFT), -1);
+	y += TTF_FontHeight(font.label) + SCALE1(1);
+	char title_buf[256];
+	fit_text(font.neoBold, last_target_label[0] ? last_target_label : "SCRAPER", title_buf, inner_w);
+	NEO_text(screen, font.neoBold, title_buf, x, y, 0, NEO_color(NEO_INK), -1);
+	y += TTF_FontHeight(font.neoBold) + SCALE1(4);
+
+	char body[256];
+	if (child_canceled) {
+		snprintf(body, sizeof(body), "Stopped after %d of %d games.", done_games, game_count);
+	}
+	else if (errors > 0) {
+		snprintf(body, sizeof(body), "%d of %d games needed attention. Check Wi-Fi and try again.", errors, scanned);
+	}
+	else {
+		snprintf(body, sizeof(body), "All %d games have been processed.", scanned);
+	}
+	char fitted[256];
+	fit_text(font.neoSmall, body, fitted, inner_w);
+	NEO_text(screen, font.neoSmall, fitted, x, y, 0, NEO_color(NEO_INK_SOFT), -1);
+	y += TTF_FontHeight(font.neoSmall) + SCALE1(4);
+
 	if (notice[0]) {
-		NEO_text(screen, font.neo, notice, pad, y, screen->w - pad * 2, NEO_color(NEO_RED), -1);
-		y += TTF_FontHeight(font.neo) + SCALE1(8);
+		fit_text(font.label, notice, fitted, inner_w);
+		NEO_text(screen, font.label, fitted, x, y, 0, NEO_color(NEO_RED), -1);
 	}
-	for (int i = 0; i < line_count && i < MAX_LINES - 1; i++) {
-		char fitted[256];
-		fit_text(font.neoSmall, lines[i], fitted, screen->w - pad * 2);
-		NEO_text(screen, font.neoSmall, fitted, pad, y, screen->w - pad * 2, NEO_color(NEO_INK_SOFT), -1);
-		y += TTF_FontHeight(font.neoSmall) + SCALE1(3);
-	}
-	if (!child_reaped && !child_canceled) {
-		set_notice("Scraper exited unexpectedly.");
-	}
-	NEO_blitButtonGroup((char*[]){ "B","BACK", "A","OK", NULL }, 1, screen, 1);
+
+	int label_h = TTF_FontHeight(font.label);
+	int bar_h = SCALE1(10);
+	int label_gap = SCALE1(2);
+	int bar_y = summary_card.y + summary_card.h - inner - bar_h;
+	int label_y = bar_y - label_gap - label_h;
+	int done = done_games;
+	if (done > game_count) done = game_count;
+	int total = game_count;
+	int percent = total > 0 ? done * 100 / total : 0;
+	char overall[48];
+	snprintf(overall, sizeof(overall), "%d of %d done", done, total);
+	NEO_text(screen, font.label, "GAMES DONE", x, label_y, 0, NEO_color(NEO_INK_SOFT), -1);
+	NEO_text(screen, font.label, overall, x + inner_w, label_y, 0, NEO_color(NEO_INK), 1);
+	NEO_progress(screen, (SDL_Rect){x, bar_y, inner_w, bar_h}, percent, NEO_color(NEO_GREEN));
+
+	NEO_blitButtonGroup((char*[]){ "A","OK", NULL }, 1, screen, 1);
 }
 
 int main(int argc, char** argv) {
@@ -769,7 +1202,6 @@ int main(int argc, char** argv) {
 	load_targets();
 	selected = 0;
 	scroll = 0;
-	spinner = 0;
 
 	int quit = 0;
 	while (!quit) {
@@ -824,10 +1256,27 @@ int main(int argc, char** argv) {
 				set_notice("");
 				state = UI_SETUP;
 			}
+			else if (PAD_justPressed(BTN_X)) {
+				set_notice("");
+				state = UI_CONFIRM;
+			}
 			else if (PAD_justPressed(BTN_B)) {
 				quit = 1;
 			}
-			draw_main();
+			if (state == UI_MAIN) draw_main(1);
+			else if (state == UI_CONFIRM) draw_clear_confirm();
+		}
+		else if (state == UI_CONFIRM) {
+			if (PAD_justPressed(BTN_A)) {
+				clear_scraper_cache();
+				state = UI_MAIN;
+			}
+			else if (PAD_justPressed(BTN_B)) {
+				set_notice("");
+				state = UI_MAIN;
+			}
+			if (state == UI_CONFIRM) draw_clear_confirm();
+			else draw_main(1);
 		}
 		else if (state == UI_SETUP) {
 			if (PAD_justPressed(BTN_A)) {
@@ -856,18 +1305,15 @@ int main(int argc, char** argv) {
 				stop_child();
 				finish_child();
 			}
-			spinner = (spinner + 1) % 4;
 			draw_running();
 		}
 		else {
-			if (PAD_justPressed(BTN_A)) {
+			if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) {
 				state = UI_MAIN;
 				set_notice("");
+				reset_scrape_state();
 			}
-			else if (PAD_justPressed(BTN_B)) {
-				quit = 1;
-			}
-			draw_done();
+			if (state == UI_DONE) draw_done();
 		}
 
 		GFX_flip(screen);
@@ -875,6 +1321,7 @@ int main(int argc, char** argv) {
 	}
 
 	cleanup_child();
+	reset_scrape_state();
 	GFX_quit();
 	PAD_quit();
 	PWR_quit();

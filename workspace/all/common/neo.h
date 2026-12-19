@@ -1,6 +1,9 @@
 #ifndef __NEO_H__
 #define __NEO_H__
 
+#include <stddef.h>
+#include <time.h>
+
 #include "sdl.h"
 #include "defines.h"
 
@@ -48,6 +51,12 @@ enum {
 
 uint32_t NEO_color(int role);
 SDL_Color NEO_sdl_color(int role);
+uint32_t NEO_color_mix(uint32_t a, uint32_t b, float t);
+
+// Shared card/tag geometry so callers don't repeat the Neo border/shadow
+// measurements.
+int NEO_border_width(void);
+int NEO_shadow_offset(void);
 
 // Opaque primitive. Safe on RGB565 and ARGB8888 surfaces.
 void NEO_fill(SDL_Surface* dst, SDL_Rect r, uint32_t rgba);
@@ -71,6 +80,71 @@ void NEO_text_shadow(SDL_Surface* dst, TTF_Font* font, const char* text,
 void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 	const char* label, uint32_t fill, uint32_t text, int border, int shadow);
 
+// Safe UTF-8 text fitting and wrapping. NEO_fit_text appends "..." when the
+// text is wider than max_w. NEO_wrap_text never drops characters: it inserts
+// newlines and returns the line count. NEO_text_wrapped draws the wrapped
+// block and returns its pixel height.
+int NEO_fit_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
+int NEO_wrap_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w);
+int NEO_wrapped_text_height(TTF_Font* font, const char* wrapped, int line_gap);
+int NEO_text_wrapped(SDL_Surface* dst, TTF_Font* font, const char* wrapped,
+	int x, int y, int w, uint32_t rgba, int align, int line_gap);
+
+// Home-screen style selectable list row. Normal rows are plain ink text;
+// selected rows use the yellow Neo card, hard shadow and bold accent ink.
+// Inactive selected rows keep a flat paper card so both panes can show a cursor.
+enum {
+	NEO_ROW_NORMAL,
+	NEO_ROW_SELECTED,
+	NEO_ROW_INACTIVE,
+};
+void NEO_list_row(SDL_Surface* dst, SDL_Rect row, const char* text,
+	const char* meta, int state);
+
+// Progress bar: rounded track with a Neo border/shadow and an inset fill.
+// percent is clamped to 0..100; fill is a palette/RGBA colour.
+void NEO_progress(SDL_Surface* dst, SDL_Rect r, int percent, uint32_t fill);
+
+// Compact flat accent tag: 6px radius, shared border, accent-ink label.
+// Returns the drawn width so callers can stack or align tags.
+int NEO_tag_width(TTF_Font* font, const char* label);
+int NEO_tag(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill);
+// Same tag with an explicit label colour (e.g. neutral/unselected tags).
+int NEO_tag_colored(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill, uint32_t text);
+
+// Paper stat card with an accent tag, a large value and either a caption or
+// a progress bar (progress -1 = caption, 0..100 = bar).
+typedef struct {
+	const char* label;
+	const char* value;
+	const char* caption;
+	uint32_t accent;
+	int progress;
+	uint32_t progress_fill;
+} NEO_StatCard;
+void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card);
+
+// Selectable editor field tile: paper card with an accent label tag and a big
+// centered value. selected uses the yellow selector card and accent ink; the
+// label tag switches to a paper sticker so it stays readable on yellow.
+void NEO_value_card(SDL_Surface* dst, SDL_Rect r, const char* label, const char* value,
+	int selected, uint32_t accent, TTF_Font* value_font);
+
+// Large clock face using the system display font. The face fits itself to the
+// supplied box and owns its custom-sized font until NEO_clock_face_quit.
+typedef struct {
+	TTF_Font* font;
+	int owned;
+} NEO_ClockFace;
+
+void NEO_clock_format(char* out, size_t size, const struct tm* tm, int use24);
+void NEO_clock_face_init(NEO_ClockFace* face, int preferred_px, int max_w, int max_h);
+void NEO_clock_face_quit(NEO_ClockFace* face);
+void NEO_clock_face_draw(SDL_Surface* dst, const NEO_ClockFace* face,
+	const char* text, SDL_Rect area, uint32_t rgba);
+
 // Optional cached background overlay. Currently disabled and returns NULL;
 // callers already skip the blit when there is no background.
 SDL_Surface* NEO_make_background(int w, int h);
@@ -82,11 +156,30 @@ float NEO_ease_out_cubic(float t);
 float NEO_ease_in_out(float t);
 int NEO_lerp(int a, int b, float t);
 
+// Spring easing shared with the main UI's pan transition (c1 = 1.2), plus
+// the 160ms selection bump used by the home and Settings lists.
+float NEO_spring_ease(float t);
+typedef struct {
+	Uint32 start;
+	int dir;
+	int active;
+} NEO_Shake;
+void NEO_shake_start(NEO_Shake* shake, int dir, int enabled);
+int NEO_shake_offset(NEO_Shake* shake);
+int NEO_shake_active(const NEO_Shake* shake);
+
+// Pop an ARGB card surface above dst: scale with overshoot and fade in.
+// progress is 0..1; pass 1 for the settled card.
+void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float progress);
+
 // Bake a cream scrim into a loaded folder/quick-menu background so user art
 // still reads but never fights the chrome.
 void NEO_tint_background(SDL_Surface* surface, uint32_t scrim, int alpha);
 
 // Shared chrome used by NextUI and the Settings/Tools UI.
+// The Ex variant lets clock-like tools omit the status-pill clock so the
+// screen doesn't repeat the time.
+int NEO_blitHardwareGroupEx(SDL_Surface* dst, int show_setting, int show_clock);
 int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting);
 void NEO_blitHardwareHints(SDL_Surface* dst, int show_setting);
 int NEO_blitButtonGroup(char** pairs, int primary, SDL_Surface* dst, int align_right);

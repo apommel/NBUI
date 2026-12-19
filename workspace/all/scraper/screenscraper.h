@@ -60,6 +60,10 @@ int SC_lookup(const SC_Credentials* creds, int system_id, const char* rom_name,
 	SC_Game* game, char* error, size_t error_size);
 
 // Download one media URL to dest (atomically via dest.tmp).
-int SC_download(const char* url, const char* dest, char* error, size_t error_size);
+// progress, when set, receives the number of bytes written so far and the
+// expected total (0 when the server did not send a Content-Length).
+typedef void (*SC_DownloadProgress)(size_t received, size_t total, void* userdata);
+int SC_download(const char* url, const char* dest, SC_DownloadProgress progress, void* userdata,
+	char* error, size_t error_size);
 
 #endif

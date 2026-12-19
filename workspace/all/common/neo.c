@@ -1,6 +1,8 @@
 #include "neo.h"
 #include "config.h"
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <strings.h>
 
@@ -69,6 +71,22 @@ SDL_Color NEO_sdl_color(int role) {
 		.b = (c >> 8) & 0xff,
 		.a = c & 0xff,
 	};
+	return out;
+}
+
+uint32_t NEO_color_mix(uint32_t a, uint32_t b, float t) {
+	if (t <= 0.0f) return a;
+	if (t >= 1.0f) return b;
+	float inv = 1.0f - t;
+	uint32_t out = 0;
+	for (int shift = 0; shift < 32; shift += 8) {
+		int ca = (a >> shift) & 0xff;
+		int cb = (b >> shift) & 0xff;
+		int c = (int)(ca * inv + cb * t + 0.5f);
+		if (c < 0) c = 0;
+		else if (c > 255) c = 255;
+		out |= ((uint32_t)c) << shift;
+	}
 	return out;
 }
 
@@ -211,6 +229,30 @@ void NEO_badge(SDL_Surface* dst, TTF_Font* font, SDL_Rect r,
 	NEO_text(dst, font, label, r.x, ty, r.w, text, 0);
 }
 
+void NEO_progress(SDL_Surface* dst, SDL_Rect r, int percent, uint32_t fill) {
+	if (!dst || r.w <= 0 || r.h <= 0) return;
+	if (percent < 0) percent = 0;
+	if (percent > 100) percent = 100;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	int inset = border + SCALE1(2);
+	int inner_w = r.w - inset * 2;
+	int inner_h = r.h - inset * 2;
+	if (inner_w < 0) inner_w = 0;
+	if (inner_h <= 0) {
+		// Short bars keep a slimmer inset so the fill stays visible.
+		inset = border + MAX(1, SCALE1(1) / 2);
+		inner_w = MAX(0, r.w - inset * 2);
+		inner_h = MAX(0, r.h - inset * 2);
+	}
+	NEO_card(dst, r, NEO_color(NEO_BG), border, shadow);
+	int fill_w = inner_w * percent / 100;
+	if (fill_w > 0 && inner_h > 0) {
+		int radius = MIN(SCALE1(2), inner_h / 2);
+		NEO_round_fill(dst, (SDL_Rect){r.x + inset, r.y + inset, fill_w, inner_h}, radius, fill);
+	}
+}
+
 float NEO_ease_out_cubic(float t) {
 	if (t <= 0) return 0;
 	if (t >= 1) return 1;
@@ -272,8 +314,100 @@ void NEO_tint_background(SDL_Surface* surface, uint32_t scrim, int alpha) {
 #include <msettings.h>
 #include <string.h>
 
-static int neo_border(void) { return MAX(3, SCALE1(1)); }
-static int neo_shadow(void) { return MAX(5, SCALE1(2)); }
+int NEO_border_width(void) { return MAX(3, SCALE1(1)); }
+int NEO_shadow_offset(void) { return MAX(5, SCALE1(2)); }
+
+int NEO_tag_width(TTF_Font* font, const char* label) {
+	return NEO_text_width(font, label) + SCALE1(12);
+}
+
+int NEO_tag_colored(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill, uint32_t text) {
+	if (!dst || !font || !label) return 0;
+	int w = NEO_tag_width(font, label);
+	NEO_round_card_flat(dst, (SDL_Rect){x, y, w, h}, fill,
+		NEO_border_width(), NEO_RADIUS_SM);
+	NEO_text(dst, font, label, x, y + (h - TTF_FontHeight(font)) / 2,
+		w, text, 0);
+	return w;
+}
+
+int NEO_tag(SDL_Surface* dst, TTF_Font* font, const char* label,
+	int x, int y, int h, uint32_t fill) {
+	// Accent fills keep dark ink in both themes so tags stay readable.
+	return NEO_tag_colored(dst, font, label, x, y, h, fill, NEO_color(NEO_ACCENT_INK));
+}
+
+void NEO_clock_format(char* out, size_t size, const struct tm* tm, int use24) {
+	if (!out || size == 0) return;
+	if (!tm) {
+		out[0] = '\0';
+		return;
+	}
+	if (use24) {
+		snprintf(out, size, "%02d:%02d", tm->tm_hour, tm->tm_min);
+	}
+	else {
+		int hour = tm->tm_hour % 12;
+		if (hour == 0) hour = 12;
+		snprintf(out, size, "%d:%02d", hour, tm->tm_min);
+	}
+}
+
+static TTF_Font* neo_clock_font(int px, int* owned) {
+	char path[MAX_PATH];
+	snprintf(path, sizeof(path), "%s/font-display.ttf", RES_PATH);
+	TTF_Font* f = TTF_OpenFont(path, px);
+	*owned = f ? 1 : 0;
+	return f ? f : font.display;
+}
+
+void NEO_clock_face_init(NEO_ClockFace* face, int preferred_px, int max_w, int max_h) {
+	if (!face) return;
+	face->font = NULL;
+	face->owned = 0;
+	if (preferred_px < SCALE1(12)) preferred_px = SCALE1(12);
+	if (max_w < 1) max_w = 1;
+	if (max_h < 1) max_h = 1;
+
+	face->font = neo_clock_font(preferred_px, &face->owned);
+	if (!face->font || !face->owned) return;
+
+	// Archivo Black has a tall line box. Fit both dimensions, shrinking the
+	// display face when the clock box is width- or height-constrained.
+	int px = preferred_px;
+	for (int i = 0; i < 4; i++) {
+		int line_h = TTF_FontHeight(face->font);
+		int sample_w = NEO_text_width(face->font, "88:88");
+		if (line_h <= max_h && sample_w <= max_w) break;
+		int by_w = sample_w > max_w ? px * max_w / sample_w : px;
+		int by_h = line_h > max_h ? px * max_h / line_h : px;
+		int next = MIN(by_w, by_h) - 2;
+		if (next < SCALE1(12)) next = SCALE1(12);
+		if (next >= px) next = px - 2;
+		if (next < SCALE1(10)) break;
+		TTF_CloseFont(face->font);
+		px = next;
+		face->font = neo_clock_font(px, &face->owned);
+		if (!face->font || !face->owned) break;
+	}
+}
+
+void NEO_clock_face_quit(NEO_ClockFace* face) {
+	if (!face) return;
+	if (face->owned && face->font) TTF_CloseFont(face->font);
+	face->font = NULL;
+	face->owned = 0;
+}
+
+void NEO_clock_face_draw(SDL_Surface* dst, const NEO_ClockFace* face,
+	const char* text, SDL_Rect area, uint32_t rgba) {
+	if (!dst || !face || !face->font || !text) return;
+	int line_h = TTF_FontHeight(face->font);
+	int y = area.y + (area.h - line_h) / 2;
+	NEO_text(dst, face->font, text, area.x, y, area.w, rgba, 0);
+}
+
 static int neo_pad(void) { return SCALE1(8); }
 static uint32_t neo_ink(void) { return NEO_color(NEO_INK); }
 static uint32_t neo_paper(void) { return NEO_color(NEO_PAPER); }
@@ -294,7 +428,7 @@ static void neo_battery(SDL_Surface* dst, int x, int y) {
 	NEO_round_fill(dst, (SDL_Rect){x + bw + SCALE1(1), y + bh / 3, SCALE1(2), bh / 3}, SCALE1(1), neo_ink());
 	SDL_Rect fill = {x + b + SCALE1(1), y + b + SCALE1(1), (bw - (b + SCALE1(1)) * 2) * level / 100, bh - (b + SCALE1(1)) * 2};
 	if (fill.w > 0 && fill.h > 0) {
-		uint32_t c = PWR_isOnline() ? NEO_color(NEO_CYAN) : (level <= 15 ? NEO_color(NEO_RED) : (level <= 40 ? NEO_color(NEO_YELLOW) : NEO_color(NEO_GREEN)));
+		uint32_t c = PWR_isCharging() ? NEO_color(NEO_CYAN) : (level <= 15 ? NEO_color(NEO_RED) : (level <= 40 ? NEO_color(NEO_YELLOW) : NEO_color(NEO_GREEN)));
 		// Follow the inner rounded edge, not the outer body radius.
 		NEO_round_fill(dst, fill, SCALE1(1), c);
 	}
@@ -306,8 +440,8 @@ static void neo_battery(SDL_Surface* dst, int x, int y) {
 }
 
 static void neo_indicator(SDL_Surface* dst, int show_setting, int x, int y, int w, int h) {
-	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), neo_border(), neo_shadow());
-	int b = neo_border();
+	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), NEO_border_width(), NEO_shadow_offset());
+	int b = NEO_border_width();
 	int pad = SCALE1(7);
 	int icon = SCALE1(PILL_SIZE) - pad * 2;
 	int value = 0, vmin = 0, vmax = 1;
@@ -346,11 +480,11 @@ static void neo_indicator(SDL_Surface* dst, int show_setting, int x, int y, int 
 	}
 }
 
-int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
+int NEO_blitHardwareGroupEx(SDL_Surface* dst, int show_setting, int show_clock) {
 	int pad = SCALE1(PADDING);
 	int h = NEO_HW_H;
-	int border = neo_border();
-	int shadow = neo_shadow();
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
 
 	if (show_setting) {
 		int w = SCALE1(PILL_SIZE + SETTINGS_WIDTH + 10 + 4);
@@ -364,7 +498,6 @@ int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	int show_wifi = WIFI_enabled();
 	int show_bt = PLAT_btIsConnected();
 	int show_audio = GetAudioSink() != AUDIO_SINK_DEFAULT;
-	int show_clock = CFG_getShowClock();
 	int gap = SCALE1(5);
 	int inner = SCALE1(6);
 	int battery_w = neo_battery_w();
@@ -417,6 +550,10 @@ int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	return w;
 }
 
+int NEO_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
+	return NEO_blitHardwareGroupEx(dst, show_setting, CFG_getShowClock());
+}
+
 static int neo_badge_width(const char* button, int h) {
 	int pad = SCALE1(3);
 	int badge_h = h - pad * 2;
@@ -430,10 +567,10 @@ static int neo_chip_width(const char* hint, const char* button, int h) {
 }
 
 static void neo_chip(SDL_Surface* dst, int x, int y, int w, int h, const char* hint, const char* button) {
-	int border = neo_border();
+	int border = NEO_border_width();
 	int pad = SCALE1(3);
 	int gap = SCALE1(5);
-	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), border, neo_shadow());
+	NEO_card(dst, (SDL_Rect){x, y, w, h}, neo_paper(), border, NEO_shadow_offset());
 	int badge_w = neo_badge_width(button, h);
 	int badge_h = h - pad * 2;
 	int bx = x + pad;
@@ -485,8 +622,8 @@ void NEO_blitHardwareHints(SDL_Surface* dst, int show_setting) {
 void NEO_header(SDL_Surface* dst, const char* kicker, const char* title, int max_right) {
 	int pad = SCALE1(PADDING);
 	int h = NEO_HEADER_H;
-	int border = neo_border();
-	int shadow = neo_shadow();
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
 	int x = pad;
 	int inner = SCALE1(5);
 	int maxw = max_right - x;
@@ -510,9 +647,356 @@ void NEO_header(SDL_Surface* dst, const char* kicker, const char* title, int max
 }
 
 void NEO_message(SDL_Surface* dst, const char* msg, SDL_Rect area) {
-	int w = MIN(area.w - SCALE1(80), SCALE1(520));
-	int h = SCALE1(40);
+	if (!dst || !msg) return;
+	int pad = SCALE1(9);
+	int w = MIN(area.w - pad * 2, MAX(SCALE1(120), NEO_text_width(font.neoBold, msg) + pad * 2));
+	int h = TTF_FontHeight(font.neoBold) + SCALE1(8);
+	if (w < 1) w = 1;
+	if (h < 1) h = 1;
 	SDL_Rect card = {area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h};
-	NEO_card(dst, card, neo_paper(), neo_border(), neo_shadow());
-	NEO_text(dst, font.large, msg, card.x, card.y + (card.h - TTF_FontHeight(font.large)) / 2, card.w, neo_ink(), 0);
+	NEO_card(dst, card, neo_paper(), NEO_border_width(), NEO_shadow_offset());
+	char fitted[256];
+	NEO_fit_text(font.neoBold, msg, fitted, sizeof(fitted), w - SCALE1(8));
+	NEO_text(dst, font.neoBold, fitted, card.x, card.y + (card.h - TTF_FontHeight(font.neoBold)) / 2, card.w, neo_ink(), 0);
+}
+
+void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card) {
+	if (!dst || !card) return;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	int pad = SCALE1(4);
+	int tag_h = SCALE1(11);
+	NEO_card(dst, r, neo_paper(), border, shadow);
+	int inner_w = MAX(0, r.w - pad * 2);
+	if (card->label && *card->label) {
+		NEO_tag(dst, font.label, card->label, r.x + pad, r.y + pad, tag_h,
+			card->accent);
+	}
+
+	int bottom_h = 0;
+	if (card->progress >= 0) bottom_h = SCALE1(10);
+	else if (card->caption && *card->caption) bottom_h = TTF_FontHeight(font.label);
+	int bottom_y = r.y + r.h - pad - bottom_h;
+	int value_top = r.y + pad + tag_h + SCALE1(2);
+	int value_bottom = bottom_y - SCALE1(1);
+	if (card->value && *card->value) {
+		char fitted[128];
+		GFX_truncateText(font.display, card->value, fitted, inner_w, 0);
+		int vh = TTF_FontHeight(font.display);
+		int vy = value_top + (value_bottom - value_top - vh) / 2;
+		if (vy < value_top) vy = value_top;
+		NEO_text(dst, font.display, fitted, r.x + pad, vy, inner_w, neo_ink(), -1);
+	}
+	if (card->progress >= 0) {
+		NEO_progress(dst, (SDL_Rect){r.x + pad, bottom_y, inner_w, bottom_h}, card->progress, card->progress_fill);
+	}
+	else if (card->caption && *card->caption) {
+		char fitted[128];
+		GFX_truncateText(font.label, card->caption, fitted, inner_w, 0);
+		NEO_text(dst, font.label, fitted, r.x + pad, bottom_y, inner_w, NEO_color(NEO_INK_SOFT), -1);
+	}
+}
+
+void NEO_value_card(SDL_Surface* dst, SDL_Rect r, const char* label, const char* value,
+	int selected, uint32_t accent, TTF_Font* value_font) {
+	if (!dst) return;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	int pad = SCALE1(4);
+	int tag_h = SCALE1(11);
+	uint32_t fill = NEO_color(selected ? NEO_ROLE_SELECT : NEO_ROLE_SURFACE);
+	uint32_t ink = NEO_color(selected ? NEO_ACCENT_INK : NEO_ROLE_TEXT);
+	NEO_card(dst, r, fill, border, shadow);
+	int inner_w = MAX(0, r.w - pad * 2);
+	if (label && *label) {
+		if (selected) {
+			NEO_tag_colored(dst, font.label, label, r.x + pad, r.y + pad, tag_h,
+				NEO_color(NEO_ROLE_SURFACE), NEO_color(NEO_ROLE_TEXT));
+		}
+		else {
+			NEO_tag(dst, font.label, label, r.x + pad, r.y + pad, tag_h, accent);
+		}
+	}
+	TTF_Font* face = value_font ? value_font : font.display;
+	if (value && *value) {
+		char fitted[128];
+		GFX_truncateText(face, value, fitted, inner_w, 0);
+		int top = r.y + pad + (label && *label ? tag_h : 0);
+		int area_h = r.y + r.h - pad - top;
+		int vh = TTF_FontHeight(face);
+		int vy = top + (area_h - vh) / 2;
+		if (vy < top) vy = top;
+		NEO_text(dst, face, fitted, r.x, vy, r.w, ink, 0);
+	}
+}
+
+///////////////////////////////////////
+// Shared text fitting/wrapping, list rows and spring animation helpers
+
+static int neo_utf8_step(const char* s, int remaining) {
+	if (!s || remaining <= 0) return 0;
+	unsigned char c = (unsigned char)s[0];
+	int n = 1;
+	if ((c & 0xE0) == 0xC0) n = 2;
+	else if ((c & 0xF0) == 0xE0) n = 3;
+	else if ((c & 0xF8) == 0xF0) n = 4;
+	if (n > remaining) return 1;
+	for (int i = 1; i < n; i++) {
+		if (((unsigned char)s[i] & 0xC0) != 0x80) return 1;
+	}
+	return n;
+}
+
+int NEO_fit_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w) {
+	if (!out || out_size == 0) return 0;
+	out[0] = '\0';
+	if (!font || !in) return 0;
+	int full_w = 0;
+	TTF_SizeUTF8(font, in, &full_w, NULL);
+	if (full_w <= max_w) {
+		snprintf(out, out_size, "%s", in);
+		return full_w;
+	}
+	int ell_w = NEO_text_width(font, "...");
+	int len = (int)strlen(in);
+	size_t limit = out_size > 4 ? out_size - 4 : 0;
+	size_t used = 0;
+	int i = 0;
+	while (i < len) {
+		int n = neo_utf8_step(in + i, len - i);
+		if (n <= 0) break;
+		if (used + (size_t)n > limit) break;
+		memcpy(out + used, in + i, (size_t)n);
+		out[used + n] = '\0';
+		int w = NEO_text_width(font, out);
+		if (w + ell_w > max_w) {
+			out[used] = '\0';
+			break;
+		}
+		used += (size_t)n;
+		i += n;
+	}
+	if (used + 3 < out_size) {
+		memcpy(out + used, "...", 3);
+		used += 3;
+		out[used] = '\0';
+	}
+	return NEO_text_width(font, out);
+}
+
+static void neo_append_slice(char* out, size_t out_size, size_t* len,
+		const char* text, size_t n, int* overflow) {
+	if (!text || n == 0) return;
+	if (*len + n >= out_size) {
+		size_t room = out_size > *len + 1 ? out_size - *len - 1 : 0;
+		if (room > 0) {
+			memcpy(out + *len, text, room);
+			*len += room;
+			out[*len] = '\0';
+		}
+		if (overflow) *overflow = 1;
+		return;
+	}
+	memcpy(out + *len, text, n);
+	*len += n;
+	out[*len] = '\0';
+}
+
+int NEO_wrap_text(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w) {
+	if (!out || out_size == 0) return 0;
+	out[0] = '\0';
+	if (!font || !in || !*in) return 0;
+	int len = (int)strlen(in);
+	char line[1024];
+	int line_len = 0;
+	size_t olen = 0;
+	int lines = 0;
+	int overflow = 0;
+	int i = 0;
+	while (i < len && !overflow) {
+		int n = neo_utf8_step(in + i, len - i);
+		if (n <= 0) n = 1;
+		if (line_len + n >= (int)sizeof(line)) {
+			if (lines > 0) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+			neo_append_slice(out, out_size, &olen, line, (size_t)line_len, &overflow);
+			lines++;
+			line_len = 0;
+		}
+		memcpy(line + line_len, in + i, (size_t)n);
+		line_len += n;
+		line[line_len] = '\0';
+		i += n;
+		for (;;) {
+			if (line_len <= 0) break;
+			int w = 0;
+			TTF_SizeUTF8(font, line, &w, NULL);
+			if (w <= max_w) break;
+			int fit = 0;
+			int last_break = 0;
+			int pos = 0;
+			while (pos < line_len) {
+				int cn = neo_utf8_step(line + pos, line_len - pos);
+				if (cn <= 0) cn = 1;
+				char prefix[1024];
+				memcpy(prefix, line, (size_t)(pos + cn));
+				prefix[pos + cn] = '\0';
+				int pw = 0;
+				TTF_SizeUTF8(font, prefix, &pw, NULL);
+				if (pw > max_w) break;
+				pos += cn;
+				fit = pos;
+				char c = line[pos - 1];
+				if (c == ' ' || c == '-' || c == '_' || c == '/' ||
+						c == '.' || c == ',' || c == ';' || c == ':') {
+					last_break = pos;
+				}
+			}
+			if (fit <= 0) {
+				fit = neo_utf8_step(line, line_len);
+				if (fit <= 0) fit = 1;
+			}
+			int split = (last_break > 0 && last_break <= fit) ? last_break : fit;
+			if (split > line_len) split = line_len;
+			if (lines > 0) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+			neo_append_slice(out, out_size, &olen, line, (size_t)split, &overflow);
+			lines++;
+			int rest = line_len - split;
+			if (rest > 0) memmove(line, line + split, (size_t)rest);
+			line_len = rest;
+			line[line_len] = '\0';
+			if (overflow) break;
+		}
+	}
+	if (line_len > 0 && !overflow) {
+		if (lines > 0) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+		neo_append_slice(out, out_size, &olen, line, (size_t)line_len, &overflow);
+		lines++;
+	}
+	return lines;
+}
+
+int NEO_wrapped_text_height(TTF_Font* font, const char* wrapped, int line_gap) {
+	if (!font || !wrapped || !*wrapped) return 0;
+	int lines = 1;
+	for (const char* p = wrapped; *p; p++) {
+		if (*p == '\n') lines++;
+	}
+	return lines * TTF_FontHeight(font) + (lines - 1) * line_gap;
+}
+
+int NEO_text_wrapped(SDL_Surface* dst, TTF_Font* font, const char* wrapped,
+		int x, int y, int w, uint32_t rgba, int align, int line_gap) {
+	if (!dst || !font || !wrapped || !*wrapped) return 0;
+	int line_h = TTF_FontHeight(font);
+	int start_y = y;
+	const char* p = wrapped;
+	while (1) {
+		const char* nl = strchr(p, '\n');
+		size_t n = nl ? (size_t)(nl - p) : strlen(p);
+		char line[1024];
+		if (n > sizeof(line) - 1) n = sizeof(line) - 1;
+		memcpy(line, p, n);
+		line[n] = '\0';
+		if (n > 0) NEO_text(dst, font, line, x, y, w, rgba, align);
+		y += line_h;
+		if (!nl) break;
+		y += line_gap;
+		p = nl + 1;
+	}
+	return y - start_y;
+}
+
+void NEO_list_row(SDL_Surface* dst, SDL_Rect row, const char* text,
+		const char* meta, int state) {
+	if (!dst || !text) return;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	uint32_t text_color = state == NEO_ROW_SELECTED ?
+		NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK);
+	TTF_Font* row_font = state == NEO_ROW_SELECTED ? font.neoBold : font.neo;
+	if (state == NEO_ROW_SELECTED) {
+		NEO_card(dst, row, NEO_color(NEO_ROLE_SELECT), border, shadow);
+	}
+	else if (state == NEO_ROW_INACTIVE) {
+		NEO_card_flat(dst, row, NEO_color(NEO_ROLE_SURFACE), border);
+	}
+	int pad = SCALE1(8);
+	int meta_w = (meta && *meta) ? NEO_text_width(font.label, meta) : 0;
+	int gap = meta_w ? SCALE1(4) : 0;
+	int text_w = row.w - pad * 2 - meta_w - gap;
+	if (text_w < 1) text_w = 1;
+	char fitted[512];
+	NEO_fit_text(row_font, text, fitted, sizeof(fitted), text_w);
+	int ty = row.y + (row.h - TTF_FontHeight(row_font)) / 2;
+	NEO_text(dst, row_font, fitted, row.x + pad, ty, text_w, text_color, -1);
+	if (meta_w > 0) {
+		uint32_t meta_color = state == NEO_ROW_SELECTED ?
+			NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK_SOFT);
+		int my = row.y + (row.h - TTF_FontHeight(font.label)) / 2;
+		NEO_text(dst, font.label, meta, row.x + row.w - pad - meta_w, my,
+			meta_w, meta_color, 1);
+	}
+}
+
+float NEO_spring_ease(float t) {
+	if (t <= 0.0f) return 0.0f;
+	if (t >= 1.0f) return 1.0f;
+	const float c1 = 1.2f;
+	const float c3 = c1 + 1.0f;
+	float f = t - 1.0f;
+	return 1.0f + c3 * f * f * f + c1 * f * f;
+}
+
+void NEO_shake_start(NEO_Shake* shake, int dir, int enabled) {
+	if (!shake) return;
+	if (!enabled || dir == 0) {
+		shake->active = 0;
+		shake->dir = 0;
+		return;
+	}
+	shake->start = SDL_GetTicks();
+	shake->dir = dir > 0 ? 1 : -1;
+	shake->active = 1;
+}
+
+int NEO_shake_offset(NEO_Shake* shake) {
+	if (!shake || !shake->active) return 0;
+	float t = (float)(SDL_GetTicks() - shake->start) / 160.0f;
+	if (t >= 1.0f) {
+		shake->active = 0;
+		return 0;
+	}
+	if (t < 0.0f) t = 0.0f;
+	return shake->dir * (int)(SCALE1(4) * sinf(t * 3.14159265f));
+}
+
+int NEO_shake_active(const NEO_Shake* shake) {
+	return shake && shake->active;
+}
+
+void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float progress) {
+	if (!dst || !card) return;
+	if (progress < 0.0f) progress = 0.0f;
+	if (progress > 1.0f) progress = 1.0f;
+	float scale = 0.84f + 0.16f * NEO_ease_out_back(progress);
+	float fade_t = progress * 1.8f;
+	if (fade_t > 1.0f) fade_t = 1.0f;
+	float alpha_f = 0.2f + 0.8f * NEO_ease_out_cubic(fade_t);
+	int w = (int)(target.w * scale + 0.5f);
+	int h = (int)(target.h * scale + 0.5f);
+	if (w < 1) w = 1;
+	if (h < 1) h = 1;
+	SDL_Rect scaled = {
+		target.x + (target.w - w) / 2,
+		target.y + (target.h - h) / 2,
+		w, h,
+	};
+	SDL_SetSurfaceBlendMode(card, SDL_BLENDMODE_BLEND);
+	SDL_SetSurfaceAlphaMod(card, (Uint8)(255.0f * alpha_f));
+	if (w == card->w && h == card->h && progress >= 0.999f) {
+		SDL_BlitSurface(card, NULL, dst, &scaled);
+	}
+	else {
+		SDL_BlitScaled(card, NULL, dst, &scaled);
+	}
 }
