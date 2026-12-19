@@ -271,11 +271,20 @@ no longer cloned or packaged.
   flat paper cursor card, and selection changes use the 160ms `NEO_shake`
   bump. Directory names and sizes are right-aligned in `font.label`. Each
   pane has a paper path bar with a lilac `LEFT` or cyan `RIGHT` tag.
-- `A` enters folders, `B` goes back to the parent (highlighting the folder
-  just left), `X` opens the item menu, and the TrimUI/MENU button opens the
-  system menu (`NEW FOLDER`, `CLOSE FILES`, with `NEW FOLDER` selected
-  first). At filesystem root `/`, `B`
-  stays put.
+- `A` enters folders or opens image files in the Neo image viewer, `B` goes
+  back to the parent (highlighting the folder just left), `X` opens the item
+  menu, and the TrimUI/MENU button opens the system menu (`NEW FOLDER`,
+  `FULL CONTROLS`, `CLOSE FILES`, with `NEW FOLDER` selected first). At
+  filesystem root `/`, `B` stays put.
+- Browse hints show `X ACTIONS` on the left and `B BACK` / `A OPEN` on the
+  right; the `L/R` pane switch and `MENU` hints are only described in the
+  `FULL CONTROLS` page. That page lists `L1/R1` pane switching, `L2/R2`
+  switch + folder sync, `X` actions, the `MENU` Files menu, `A/B` open/back
+  and `D-PAD` navigation in paper cards, with `B BACK` returning to Files.
+- The image viewer shows the selected image fit to a paper card under the
+  shared `FILES / IMAGE` header. `L1/R1` (or `LEFT/RIGHT`) steps through the
+  other images in the same folder, updating the pane selection, and `B`
+  closes the viewer.
 - The `X` item menu is an overlay card with the shared pop spring
   (`NEO_pop_blit`), showing the item's full name wrapped onto as many lines as
   needed (`NEO_wrap_text`), a `FILE` or `FOLDER` tag, and yellow card options:

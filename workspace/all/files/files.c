@@ -59,6 +59,8 @@ typedef enum {
 	UI_BROWSE,
 	UI_OVERLAY,
 	UI_KEYBOARD,
+	UI_CONTROLS,
+	UI_IMAGE,
 } UiMode;
 
 typedef enum {
@@ -111,12 +113,38 @@ typedef struct {
 	SDL_Rect target;
 } KeyboardState;
 
+typedef struct {
+	SDL_Surface* source;
+	char name[FILE_NAME_MAX];
+	int pane;
+	int index;
+	int width;
+	int height;
+} ImageViewerState;
+
+typedef struct {
+	const char* keys;
+	const char* title;
+	const char* description;
+	int accent_role;
+} ControlHint;
+
+static const ControlHint control_hints[] = {
+	{ "L1 / R1", "SWITCH PANES", "Move focus between panes with the spring pan.", NEO_LILAC },
+	{ "L2 / R2", "SYNC + SWITCH", "Sync the other pane to this folder. L2 left, R2 right.", NEO_CYAN },
+	{ "X", "ITEM ACTIONS", "Copy or move to the other pane, rename, or delete.", NEO_BLUE },
+	{ "MENU", "FILES MENU", "New Folder, Full Controls, or Close Files.", NEO_ORANGE },
+	{ "A / B", "OPEN / BACK", "Open folders or view images; B goes back.", NEO_GREEN },
+	{ "D-PAD", "MOVE SELECTION", "Move up/down; left/right switch panes.", NEO_YELLOW },
+};
+
 static SDL_Surface* screen = NULL;
 static Pane panes[2];
 static int active_pane = 0;
 static UiMode ui_mode = UI_BROWSE;
 static OverlayState overlay;
 static KeyboardState kb;
+static ImageViewerState viewer;
 static int quit_requested = 0;
 static int show_setting = 0;
 
@@ -542,6 +570,98 @@ static int move_path(const char* src, const char* dst, char* err, size_t err_siz
 	}
 	if (!remove_path_recursive(src, err, err_size)) return 0;
 	return 1;
+}
+
+///////////////////////////////////////
+// Image viewer
+
+static int is_image_filename(const char* name) {
+	if (!name) return 0;
+	const char* dot = strrchr(name, '.');
+	if (!dot || !dot[1]) return 0;
+	const char* ext = dot + 1;
+	return !strcasecmp(ext, "png") || !strcasecmp(ext, "jpg") ||
+		!strcasecmp(ext, "jpeg") || !strcasecmp(ext, "bmp") ||
+		!strcasecmp(ext, "gif") || !strcasecmp(ext, "webp") ||
+		!strcasecmp(ext, "tif") || !strcasecmp(ext, "tiff") ||
+		!strcasecmp(ext, "ico") || !strcasecmp(ext, "xcf") ||
+		!strcasecmp(ext, "tga") || !strcasecmp(ext, "pcx");
+}
+
+static int image_load_entry(int pane_index, int entry_index) {
+	Pane* pane = &panes[pane_index];
+	if (!pane || entry_index < 0 || entry_index >= pane->count) return 0;
+	FileEntry* entry = &pane->entries[entry_index];
+	if (entry->is_dir || !is_image_filename(entry->name)) return 0;
+	char path[FILE_PATH_MAX];
+	if (!path_join(pane->path, entry->name, path, sizeof(path))) return 0;
+	SDL_Surface* loaded = IMG_Load(path);
+	if (!loaded) return 0;
+	if (screen && (loaded->format->format != screen->format->format ||
+			loaded->w == 0 || loaded->h == 0)) {
+		SDL_Surface* converted = SDL_ConvertSurfaceFormat(loaded,
+			screen->format->format, 0);
+		if (converted) {
+			SDL_FreeSurface(loaded);
+			loaded = converted;
+		}
+	}
+	if (loaded->w <= 0 || loaded->h <= 0) {
+		SDL_FreeSurface(loaded);
+		return 0;
+	}
+	if (viewer.source) SDL_FreeSurface(viewer.source);
+	viewer.source = loaded;
+	viewer.width = loaded->w;
+	viewer.height = loaded->h;
+	snprintf(viewer.name, sizeof(viewer.name), "%s", entry->name);
+	viewer.pane = pane_index;
+	viewer.index = entry_index;
+	SDL_SetSurfaceBlendMode(viewer.source, SDL_BLENDMODE_BLEND);
+	return 1;
+}
+
+static int open_image_selected(Pane* pane, int pane_index) {
+	if (!pane || pane->selected < 0 || pane->selected >= pane->count) return 0;
+	FileEntry* entry = &pane->entries[pane->selected];
+	if (entry->is_dir || !is_image_filename(entry->name)) return 0;
+	if (!image_load_entry(pane_index, pane->selected)) return 0;
+	ui_mode = UI_IMAGE;
+	return 1;
+}
+
+static void image_close(void) {
+	if (viewer.source) {
+		SDL_FreeSurface(viewer.source);
+		viewer.source = NULL;
+	}
+	viewer.name[0] = '\0';
+	viewer.pane = 0;
+	viewer.index = 0;
+	viewer.width = 0;
+	viewer.height = 0;
+	ui_mode = UI_BROWSE;
+}
+
+static void image_step(int direction) {
+	if (!viewer.source) return;
+	Pane* pane = &panes[viewer.pane];
+	if (pane->count < 2) return;
+	int start = viewer.index;
+	if (start < 0 || start >= pane->count) start = pane->selected;
+	for (int step = 1; step <= pane->count; step++) {
+		int index = (start + direction * step) % pane->count;
+		if (index < 0) index += pane->count;
+		if (index == start) break;
+		FileEntry* entry = &pane->entries[index];
+		if (entry->is_dir || !is_image_filename(entry->name)) continue;
+		if (image_load_entry(viewer.pane, index)) {
+			pane->selected = index;
+			pane_adjust_scroll(pane);
+			pane_dirty[viewer.pane] = 1;
+			return;
+		}
+	}
 }
 
 ///////////////////////////////////////
@@ -1286,9 +1406,9 @@ static void open_delete_confirm(void) {
 }
 
 static void open_system_overlay(void) {
-	const char* options[] = { "NEW FOLDER", "CLOSE FILES" };
+	const char* options[] = { "NEW FOLDER", "FULL CONTROLS", "CLOSE FILES" };
 	overlay_open(OVERLAY_SYSTEM, "MENU", NEO_color(NEO_ORANGE),
-		"FILES", options, 2);
+		"FILES", options, 3);
 }
 
 static void overlay_activate(void) {
@@ -1297,6 +1417,10 @@ static void overlay_activate(void) {
 		if (overlay.selected == 0) {
 			overlay_close();
 			open_keyboard(KB_MKDIR);
+		}
+		else if (overlay.selected == 1) {
+			overlay_close();
+			ui_mode = UI_CONTROLS;
 		}
 		else {
 			overlay_close();
@@ -1521,15 +1645,148 @@ static void draw_base(Uint32 now) {
 			NEO_blitHardwareHints(screen, show_setting);
 		}
 		else {
-			NEO_blitButtonGroup((char*[]){ "L/R", "PANE", "MENU", "EXIT",
-				NULL }, 0, screen, 0);
+			NEO_blitButtonGroup((char*[]){ "X", "ACTIONS", NULL }, 0, screen, 0);
 		}
-		NEO_blitButtonGroup((char*[]){ "X", "ACTIONS", "B", "BACK",
-			"A", "OPEN", NULL }, 1, screen, 1);
+		NEO_blitButtonGroup((char*[]){ "B", "BACK", "A", "OPEN", NULL },
+			1, screen, 1);
 	}
 }
 
+static void draw_controls(void) {
+	int pad = SCALE1(PADDING);
+	NEO_fill(screen, (SDL_Rect){ 0, 0, screen->w, screen->h }, NEO_color(NEO_BG));
+	int hardware_w = NEO_blitHardwareGroup(screen, show_setting);
+	NEO_header(screen, "TOOLS / FILES", "CONTROLS",
+		screen->w - pad - hardware_w - SCALE1(12));
+
+	int content_top = layout_content_top;
+	int content_bottom = layout_content_bottom;
+	int count = (int)(sizeof(control_hints) / sizeof(control_hints[0]));
+	int gap = SCALE1(2);
+	int available_h = content_bottom - content_top;
+	if (available_h < 1) available_h = 1;
+	int row_h = (available_h - gap * (count - 1)) / count;
+	if (row_h > SCALE1(28)) row_h = SCALE1(28);
+	if (row_h < SCALE1(12)) row_h = SCALE1(12);
+	int total_h = row_h * count + gap * (count - 1);
+	int y = content_top + (available_h - total_h) / 2;
+	if (y < content_top) y = content_top;
+
+	int inner = SCALE1(4);
+	int tag_h = SCALE1(11);
+	int tag_gap = SCALE1(4);
+	int text_gap = SCALE1(1);
+	int margin = SCALE1(1);
+	TTF_Font* title_font = font.neo;
+	TTF_Font* desc_font = font.label;
+	int title_h = TTF_FontHeight(title_font);
+	int desc_h = TTF_FontHeight(desc_font);
+	if (title_h + text_gap + desc_h + margin * 2 > row_h) {
+		title_font = font.neoSmall;
+		title_h = TTF_FontHeight(title_font);
+	}
+	if (title_h + text_gap + desc_h + margin * 2 > row_h && desc_h > 0) {
+		text_gap = 0;
+	}
+	int block_h = title_h + text_gap + desc_h;
+
+	for (int i = 0; i < count; i++) {
+		const ControlHint* hint = &control_hints[i];
+		SDL_Rect row = { pad, y + i * (row_h + gap), screen->w - pad * 2, row_h };
+		NEO_card(screen, row, NEO_color(NEO_PAPER),
+			NEO_border_width(), NEO_shadow_offset());
+		int tag_w = NEO_tag(screen, font.label, hint->keys,
+			row.x + inner, row.y + (row.h - tag_h) / 2, tag_h,
+			NEO_color(hint->accent_role));
+		int text_x = row.x + inner + tag_w + tag_gap;
+		int text_w = row.x + row.w - inner - text_x;
+		if (text_w < SCALE1(20)) text_w = SCALE1(20);
+		int ty = row.y + (row.h - block_h) / 2;
+		if (ty < row.y + SCALE1(1)) ty = row.y + SCALE1(1);
+		char fitted[160];
+		NEO_fit_text(title_font, hint->title, fitted, sizeof(fitted), text_w);
+		NEO_text(screen, title_font, fitted, text_x, ty, text_w,
+			NEO_color(NEO_INK), -1);
+		NEO_fit_text(desc_font, hint->description, fitted, sizeof(fitted), text_w);
+		NEO_text(screen, desc_font, fitted, text_x, ty + title_h + text_gap,
+			text_w, NEO_color(NEO_INK_SOFT), -1);
+	}
+
+	if (show_setting && !GetHDMI()) {
+		NEO_blitHardwareHints(screen, show_setting);
+	}
+	NEO_blitButtonGroup((char*[]){ "B", "BACK", NULL }, 1, screen, 1);
+}
+
+static void draw_image(void) {
+	int pad = SCALE1(PADDING);
+	NEO_fill(screen, (SDL_Rect){ 0, 0, screen->w, screen->h }, NEO_color(NEO_BG));
+	int hardware_w = NEO_blitHardwareGroup(screen, show_setting);
+	int header_right = screen->w - pad - hardware_w - SCALE1(12);
+	int capped_right = pad + SCALE1(240);
+	if (header_right > capped_right) header_right = capped_right;
+	NEO_header(screen, "FILES / IMAGE", viewer.name[0] ? viewer.name : "IMAGE",
+		header_right);
+
+	SDL_Rect view = {
+		pad,
+		layout_content_top,
+		screen->w - pad * 2,
+		layout_content_bottom - layout_content_top,
+	};
+	NEO_card(screen, view, NEO_color(NEO_PAPER),
+		NEO_border_width(), NEO_shadow_offset());
+	if (viewer.source && viewer.source->w > 0 && viewer.source->h > 0) {
+		int inner = SCALE1(4);
+		int avail_w = view.w - inner * 2;
+		int avail_h = view.h - inner * 2;
+		if (avail_w < 1) avail_w = 1;
+		if (avail_h < 1) avail_h = 1;
+		double scale = 1.0;
+		if (viewer.source->w > avail_w || viewer.source->h > avail_h) {
+			double sx = (double)avail_w / (double)viewer.source->w;
+			double sy = (double)avail_h / (double)viewer.source->h;
+			scale = sx < sy ? sx : sy;
+		}
+		int draw_w = (int)((double)viewer.source->w * scale + 0.5);
+		int draw_h = (int)((double)viewer.source->h * scale + 0.5);
+		if (draw_w < 1) draw_w = 1;
+		if (draw_h < 1) draw_h = 1;
+		if (draw_w > avail_w) draw_w = avail_w;
+		if (draw_h > avail_h) draw_h = avail_h;
+		SDL_Rect dst = {
+			view.x + (view.w - draw_w) / 2,
+			view.y + (view.h - draw_h) / 2,
+			draw_w,
+			draw_h,
+		};
+		if (draw_w == viewer.source->w && draw_h == viewer.source->h) {
+			SDL_BlitSurface(viewer.source, NULL, screen, &dst);
+		}
+		else {
+			SDL_BlitScaled(viewer.source, NULL, screen, &dst);
+		}
+	}
+
+	if (show_setting && !GetHDMI()) {
+		NEO_blitHardwareHints(screen, show_setting);
+	}
+	else {
+		NEO_blitButtonGroup((char*[]){ "L1/R1", "PREV/NEXT", NULL },
+			0, screen, 0);
+	}
+	NEO_blitButtonGroup((char*[]){ "B", "CLOSE", NULL }, 1, screen, 1);
+}
+
 static void draw_app(Uint32 now) {
+	if (ui_mode == UI_CONTROLS) {
+		draw_controls();
+		return;
+	}
+	if (ui_mode == UI_IMAGE) {
+		draw_image();
+		return;
+	}
 	draw_base(now);
 	if (ui_mode == UI_OVERLAY) draw_overlay(now);
 	else if (ui_mode == UI_KEYBOARD) draw_keyboard(now);
@@ -1615,6 +1872,12 @@ static void handle_browse(Uint32 now, int* dirty) {
 				}
 				*dirty = 1;
 			}
+			else if (is_image_filename(entry.name)) {
+				if (!open_image_selected(pane, active_pane)) {
+					show_error_overlay("Cannot open image: %s", entry.name);
+				}
+				*dirty = 1;
+			}
 		}
 		else if (PAD_justPressed(BTN_X)) {
 			open_context_overlay();
@@ -1651,6 +1914,31 @@ static void handle_overlay(Uint32 now, int* dirty) {
 	}
 	else if (PAD_justPressed(BTN_B)) {
 		overlay_close();
+		*dirty = 1;
+	}
+}
+
+static void handle_controls(Uint32 now, int* dirty) {
+	(void)now;
+	if (PAD_justPressed(BTN_B) || PAD_tappedMenu(now)) {
+		ui_mode = UI_BROWSE;
+		*dirty = 1;
+	}
+}
+
+static void handle_image(Uint32 now, int* dirty) {
+	(void)now;
+	if (PAD_justPressed(BTN_B)) {
+		image_close();
+		*dirty = 1;
+		return;
+	}
+	if (PAD_justPressed(BTN_LEFT) || PAD_justPressed(BTN_L1)) {
+		image_step(-1);
+		*dirty = 1;
+	}
+	else if (PAD_justPressed(BTN_RIGHT) || PAD_justPressed(BTN_R1)) {
+		image_step(1);
 		*dirty = 1;
 	}
 }
@@ -1748,6 +2036,8 @@ int main(int argc, char** argv) {
 		if (ui_mode == UI_BROWSE) handle_browse(now, &dirty);
 		else if (ui_mode == UI_OVERLAY) handle_overlay(now, &dirty);
 		else if (ui_mode == UI_KEYBOARD) handle_keyboard(now, &dirty);
+		else if (ui_mode == UI_CONTROLS) handle_controls(now, &dirty);
+		else if (ui_mode == UI_IMAGE) handle_image(now, &dirty);
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 
@@ -1787,6 +2077,7 @@ int main(int argc, char** argv) {
 
 	free_surface(&overlay.surface);
 	free_surface(&kb.surface);
+	if (viewer.source) SDL_FreeSurface(viewer.source);
 	free_surface(&pane_surf[0]);
 	free_surface(&pane_surf[1]);
 	pane_free_entries(&panes[0]);
