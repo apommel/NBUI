@@ -30,8 +30,11 @@ if [ -x "$OUTPUT_DIR/curl" ] && [ -s "$OUTPUT_DIR/ca-certificates.crt" ] && [ -f
 fi
 
 mkdir -p "$OUTPUT_DIR"
+# musl.libc.org can hang for Wget's default User-Agent; use a stable custom
+# agent and force IPv4 so CI downloads don't stall behind a dead IPv6 route.
+WGET="wget -4 -q --tries=3 --timeout=60 --user-agent=NBUI-build"
 if [ ! -f "$ARCHIVE" ]; then
-	wget -q "https://curl.se/download/curl-$CURL_VERSION.tar.xz" -O "$ARCHIVE.tmp"
+	$WGET "https://curl.se/download/curl-$CURL_VERSION.tar.xz" -O "$ARCHIVE.tmp"
 	mv "$ARCHIVE.tmp" "$ARCHIVE"
 fi
 if ! echo "$CURL_SHA256  $ARCHIVE" | sha256sum -c -; then
@@ -40,7 +43,7 @@ if ! echo "$CURL_SHA256  $ARCHIVE" | sha256sum -c -; then
 fi
 
 if [ ! -f "$MUSL_ARCHIVE" ]; then
-	wget -q "https://musl.libc.org/releases/musl-$MUSL_VERSION.tar.gz" -O "$MUSL_ARCHIVE.tmp"
+	$WGET "https://musl.libc.org/releases/musl-$MUSL_VERSION.tar.gz" -O "$MUSL_ARCHIVE.tmp"
 	mv "$MUSL_ARCHIVE.tmp" "$MUSL_ARCHIVE"
 fi
 if ! echo "$MUSL_SHA256  $MUSL_ARCHIVE" | sha256sum -c -; then
@@ -61,7 +64,7 @@ if [ ! -f "$MUSL_STAMP" ] || [ ! -x "$MUSL_CC" ] || [ ! -f "$MUSL_PREFIX/lib/lib
 fi
 
 if [ ! -f "$OPENSSL_ARCHIVE" ]; then
-	wget -q "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" -O "$OPENSSL_ARCHIVE.tmp"
+	$WGET "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" -O "$OPENSSL_ARCHIVE.tmp"
 	mv "$OPENSSL_ARCHIVE.tmp" "$OPENSSL_ARCHIVE"
 fi
 if ! echo "$OPENSSL_SHA256  $OPENSSL_ARCHIVE" | sha256sum -c -; then
