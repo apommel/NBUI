@@ -4,7 +4,7 @@
  * Two 2/3-width panes share a spring-panned strip: the focused pane is fully
  * visible while the other peeks in by one third. L1/R1 move focus between the
  * panes, L2/R2 also sync the destination pane to the source directory, A
- * enters folders, B goes back, X opens the item actions menu and MENU opens
+ * enters folders, B goes up, X opens the item actions menu and MENU opens
  * the close/new-folder menu.
  */
 
@@ -134,7 +134,7 @@ static const ControlHint control_hints[] = {
 	{ "L2 / R2", "SYNC + SWITCH", "Sync the other pane to this folder. L2 left, R2 right.", NEO_CYAN },
 	{ "X", "ITEM ACTIONS", "Copy or move to the other pane, rename, or delete.", NEO_BLUE },
 	{ "MENU", "FILES MENU", "New Folder, Full Controls, or Close Files.", NEO_ORANGE },
-	{ "A / B", "OPEN / BACK", "Open folders or view images; B goes back.", NEO_GREEN },
+	{ "A / B", "OPEN / UP", "Open folders or view images; B goes up.", NEO_GREEN },
 	{ "D-PAD", "MOVE SELECTION", "Move up/down; left/right switch panes.", NEO_YELLOW },
 };
 
@@ -1648,7 +1648,7 @@ static void draw_base(Uint32 now) {
 			NEO_blitButtonGroup((char*[]){ "MENU", "MORE", "X", "ACTIONS",
 				NULL }, 0, screen, 0);
 		}
-		NEO_blitButtonGroup((char*[]){ "B", "BACK", "A", "OPEN", NULL },
+		NEO_blitButtonGroup((char*[]){ "B", "UP", "A", "OPEN", NULL },
 			1, screen, 1);
 	}
 }

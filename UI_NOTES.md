@@ -272,14 +272,14 @@ no longer cloned or packaged.
   bump. Directory names and sizes are right-aligned in `font.label`. Each
   pane has a paper path bar with a lilac `LEFT` or cyan `RIGHT` tag.
 - `A` enters folders or opens image files in the Neo image viewer, `B` goes
-  back to the parent (highlighting the folder just left), `X` opens the item
+  up to the parent (highlighting the folder just left), `X` opens the item
   menu, and the TrimUI/MENU button opens the system menu (`NEW FOLDER`,
   `FULL CONTROLS`, `CLOSE FILES`, with `NEW FOLDER` selected first). At
   filesystem root `/`, `B` stays put.
-- Browse hints show `MENU MORE` left of `X ACTIONS` on the left and `B BACK` /
+- Browse hints show `MENU MORE` left of `X ACTIONS` on the left and `B UP` /
   `A OPEN` on the right; the `L/R` pane switch hint is only described in the
   `FULL CONTROLS` page. That page lists `L1/R1` pane switching, `L2/R2`
-  switch + folder sync, `X` actions, the `MENU` Files menu, `A/B` open/back
+  switch + folder sync, `X` actions, the `MENU` Files menu, `A/B` open/up
   and `D-PAD` navigation in paper cards, with `B BACK` returning to Files.
 - The image viewer shows the selected image fit to a paper card under the
   shared `FILES / IMAGE` header. `L1/R1` (or `LEFT/RIGHT`) steps through the
