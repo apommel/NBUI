@@ -34,9 +34,9 @@
 
 ---
 
-NBUI is a fork of [NextUI](https://github.com/LoveRetro/NextUI) with a refreshed Neo design language, implemented purely on vibes (AI). It builds on NextUI's rebuilt emulation engine and extensive feature set for the TrimUI Brick and Smart Pro.
+NBUI is a fork of [NextUI](https://github.com/LoveRetro/NextUI) with a refreshed Neo design language, implemented purely on vibes (AI). It builds on NextUI's rebuilt emulation engine and extensive feature set for the TrimUI Brick and Smart Pro and more.
 
-For other devices we recommend checking out [MinUI](https://github.com/shauninman/MinUI)
+For a more extensive device library, check out [MinUI](https://github.com/shauninman/MinUI).
 
 ## License
 
