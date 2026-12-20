@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img width=128px src="github/logo_outline.png">
+  <img width=220px alt="NBUI logo" src="github/nbui-logo.png">
 
 </div>
 
@@ -15,26 +15,26 @@
 </h4>
 
 <div align="center"><p>
-    <a href="https://github.com/LoveRetro/NextUI/releases/latest">
-      <img alt="Latest release" src="https://img.shields.io/github/v/release/LoveRetro/NextUI?style=for-the-badge&logo=starship&include_prerelease=false&color=C9CBFF&logoColor=D9E0EE&labelColor=302D41&sort=semver" />
+    <a href="https://github.com/radther/NBUI/releases/latest">
+      <img alt="Latest release" src="https://img.shields.io/github/v/release/radther/NBUI?style=for-the-badge&logo=starship&include_prerelease=false&color=C9CBFF&logoColor=D9E0EE&labelColor=302D41&sort=semver" />
     </a>
-    <a href="https://github.com/LoveRetro/NextUI/pulse">
-      <img alt="Last commit" src="https://img.shields.io/github/last-commit/LoveRetro/NextUI?style=for-the-badge&logo=starship&color=8bd5ca&logoColor=D9E0EE&labelColor=302D41"/>
+    <a href="https://github.com/radther/NBUI/pulse">
+      <img alt="Last commit" src="https://img.shields.io/github/last-commit/radther/NBUI?style=for-the-badge&logo=starship&color=8bd5ca&logoColor=D9E0EE&labelColor=302D41"/>
     </a>
-    <a href="https://github.com/LoveRetro/NextUI/blob/main/LICENSE">
-      <img alt="License" src="https://img.shields.io/github/license/LoveRetro/NextUI?style=for-the-badge&logo=starship&color=ee999f&logoColor=D9E0EE&labelColor=302D41" />
+    <a href="https://github.com/radther/NBUI/blob/main/LICENSE">
+      <img alt="License" src="https://img.shields.io/github/license/radther/NBUI?style=for-the-badge&logo=starship&color=ee999f&logoColor=D9E0EE&labelColor=302D41" />
     </a>
-    <a href="https://github.com/LoveRetro/NextUI/stargazers">
-      <img alt="Stars" src="https://img.shields.io/github/stars/LoveRetro/NextUI?style=for-the-badge&logo=starship&color=c69ff5&logoColor=D9E0EE&labelColor=302D41" />
+    <a href="https://github.com/radther/NBUI/stargazers">
+      <img alt="Stars" src="https://img.shields.io/github/stars/radther/NBUI?style=for-the-badge&logo=starship&color=c69ff5&logoColor=D9E0EE&labelColor=302D41" />
     </a>
-    <a href="https://github.com/LoveRetro/NextUI/issues">
-      <img alt="Issues" src="https://img.shields.io/github/issues/LoveRetro/NextUI?style=for-the-badge&logo=bilibili&color=F5E0DC&logoColor=D9E0EE&labelColor=302D41" />
+    <a href="https://github.com/radther/NBUI/issues">
+      <img alt="Issues" src="https://img.shields.io/github/issues/radther/NBUI?style=for-the-badge&logo=bilibili&color=F5E0DC&logoColor=D9E0EE&labelColor=302D41" />
     </a>
 </div>
 
 ---
 
-A CFW based of MinUI with a rebuild emulation engine and tons of added features for the TrimUI Brick and Smart Pro. 
+NBUI is a fork of [NextUI](https://github.com/LoveRetro/NextUI) with a refreshed Neo design language, implemented purely on vibes (AI). It builds on NextUI's rebuilt emulation engine and extensive feature set for the TrimUI Brick and Smart Pro.
 
 For other devices we recommend checking out [MinUI](https://github.com/shauninman/MinUI)
 
