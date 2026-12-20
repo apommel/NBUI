@@ -187,7 +187,11 @@ static void clamp_scroll(int sel, int* start, int count, int rows) {
 	}
 	int first = *start;
 	if (sel < first) first = sel;
-	else if (sel >= first + rows) first = sel - rows + 1;
+	if (sel >= first + rows) first = sel - rows + 1;
+	// Keep one row of lookahead visible in both directions, except at the
+	// actual top/bottom of the list where there is no further item.
+	if (sel > 0 && sel <= first) first = sel - 1;
+	if (sel < count - 1 && sel >= first + rows - 1) first = sel - rows + 2;
 	if (first < 0) first = 0;
 	if (first > count - rows) first = count - rows;
 	if (first < 0) first = 0;
