@@ -359,6 +359,11 @@ void GFX_flip_fixed_rate(SDL_Surface* screen, double target_fps); // if target_f
 void GFX_sync(void); // call this to maintain 60fps when not calling GFX_flip() this frame
 void GFX_delay(void); // gfx_sync() is only for everywhere where there is no audio buffer to rely on for delaying, stupid so doing gfx_delay() for like waiting for input loop in binding menu. Need to remove gfx_sync() everwhere eventually
 void GFX_quit(void);
+// Quit video without blanking the last presented frame (used when handing off
+// to a launched app so the transition frame remains visible).
+void GFX_quitPreserve(void);
+// Mark that a caller already wrote /tmp/nextui_return.raw before GFX_quit.
+void GFX_markQuitFrameSaved(void);
 
 enum {
 	VSYNC_OFF = 0,
@@ -682,8 +687,10 @@ int PLAT_shouldWake(void);
 
 SDL_Surface* PLAT_initVideo(void);
 void PLAT_quitVideo(void);
+void PLAT_quitVideoPreserve(void);
 void PLAT_clearVideo(SDL_Surface* screen);
 void PLAT_clearAll(void);
+void PLAT_clearAllNoPresent(void);
 void PLAT_setVsync(int vsync);
 SDL_Surface* PLAT_resizeVideo(int w, int h, int pitch);
 void PLAT_setSharpness(int sharpness);
@@ -736,6 +743,7 @@ void PLAT_animateAndFadeSurface(
 // caller renders the incoming frame, then animate the two composed frames as
 // one strip. dx/dy are +1 or -1 and select the pan axis and direction.
 void PLAT_beginSpringTransition(void);
+void PLAT_beginSpringTransitionFromSurface(SDL_Surface* surface);
 void PLAT_prepareSpringTransition(void);
 void PLAT_animateSpringTransition(int dx, int dy, int duration_ms, int layer, uint32_t bg);
 void PLAT_drawSpringTransition(float progress, int dx, int dy, int layer, uint32_t bg);
@@ -760,6 +768,10 @@ scaler_t PLAT_getScaler(GFX_Renderer* renderer);
 void PLAT_blitRenderer(GFX_Renderer* renderer);
 void PLAT_flip(SDL_Surface* screen, int sync);
 int PLAT_captureScreenshot(SDL_Surface* out);
+// Raw-frame snapshots in /tmp for seamless app launch/return transitions.
+int PLAT_saveFrameFile(const char* path, SDL_Surface* surface);
+int PLAT_saveCurrentFrameFile(const char* path);
+SDL_Surface* PLAT_loadFrameFile(const char* path, int expected_w, int expected_h);
 void PLAT_GL_Swap();
 void GFX_GL_Swap();
 unsigned char* PLAT_GL_screenCapture(int* outWidth, int* outHeight);

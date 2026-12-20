@@ -164,6 +164,8 @@ int main(int argc , char* argv[]) {
 	LOG_info("rom_path: %s\n", rom_path);
 	
 	screen = GFX_init(MODE_MENU);
+	int return_to_launcher = getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF;
 
 	// initialize default shaders
 	GFX_initShaders();
@@ -235,13 +237,22 @@ int main(int argc , char* argv[]) {
 
 	// force a vsync immediately before loop
 	// for better frame pacing?
-	GFX_clearAll();
-	GFX_clearLayers(0);
-	GFX_clear(screen);
+	if (return_to_launcher) {
+		// Keep the launcher's transition card on screen until the first game
+		// frame is ready instead of flashing a black frame during startup.
+		PLAT_clearAllNoPresent();
+		GFX_clearLayers(0);
+		GFX_clear(screen);
+	}
+	else {
+		GFX_clearAll();
+		GFX_clearLayers(0);
+		GFX_clear(screen);
 
-	// need to draw real black background first otherwise u get weird pixels sometimes
+		// need to draw real black background first otherwise u get weird pixels sometimes
 
-	GFX_flip(screen);
+		GFX_flip(screen);
+	}
 
 	Special_init(); // after config
 
@@ -338,16 +349,22 @@ int main(int argc , char* argv[]) {
 	}
 	int cw, ch;
 	unsigned char* pixels = GFX_GL_screenCapture(&cw, &ch);
-	
+
 	renderer.dst = pixels;
 	SDL_Surface* rawSurface = SDL_CreateRGBSurfaceWithFormatFrom(
 		pixels, cw, ch, 32, cw * 4, SDL_PIXELFORMAT_ABGR8888
 	);
 	SDL_Surface* converted = SDL_ConvertSurfaceFormat(rawSurface, screen->format->format, 0);
-	screen = converted;
 	SDL_FreeSurface(rawSurface);
-	free(pixels); 
-	GFX_animateSurfaceOpacity(converted, 0, 0, cw, ch, 255, 0, CFG_getMenuTransitions() ? 200 : 20, 1);
+	free(pixels);
+	if (return_to_launcher) {
+		if (converted && PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
+			GFX_markQuitFrameSaved();
+	}
+	else {
+		screen = converted;
+		GFX_animateSurfaceOpacity(converted, 0, 0, cw, ch, 255, 0, CFG_getMenuTransitions() ? 200 : 20, 1);
+	}
 	SDL_FreeSurface(converted); 
 	
 	Video_cleanup();

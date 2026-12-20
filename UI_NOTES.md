@@ -154,6 +154,19 @@ and graphs stay readable.
   the Brick this cuts first-frame latency from roughly 170-290ms to 30-60ms.
   The selection pill is baked into the incoming page before composition, so it
   travels with the page instead of sitting at its final screen position.
+- Launching a game or tool plays the same GPU spring camera pan in NextUI:
+  the home page slides left while a Neo launch card enters from the right with
+  the item name, kind/meta tags, an accent panel holding the floating 3D media
+  (or a tool monogram) and a `STARTING...` chip. The app/emulator only starts
+  after the pan completes, and the card stays on screen while it initialises.
+- On return, the launched app/emulator saves its last frame to
+  `/tmp/nextui_return.raw` before quitting (the shared `GFX_quit` path captures
+  tools automatically; minarch saves its GL frame) and the wrapper exports
+  `NEXTUI_LAUNCHED` around the launch command. NextUI then pans its fresh home
+  page in from the left over that saved frame instead of fading through black;
+  if an app cannot save a frame, the saved launch card is used as the fallback.
+  `Menu transitions` controls both directions; with transitions off launches
+  keep the original direct handoff.
 - Game-switcher art keeps its short slide/fade transition.
 - No blur passes, no per-frame scaled surfaces; only opaque rects, rounded
   scanline fills, hard shadows and cached icons.

@@ -805,8 +805,8 @@ static void clearVideo(void) {
 	}
 }
 
-void PLAT_quitVideo(void) {
-	clearVideo();
+static void quitVideoInternal(int preserve) {
+	if (!preserve) clearVideo();
 
 	// Make sure the GL context is current before tearing down textures/renderer
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
@@ -843,25 +843,36 @@ void PLAT_quitVideo(void) {
 	if (overlay_path) free(overlay_path);
 
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
-	system("cat /dev/zero > /dev/fb0 2>/dev/null");
+	if (!preserve) system("cat /dev/zero > /dev/fb0 2>/dev/null");
+}
+
+void PLAT_quitVideo(void) {
+	quitVideoInternal(0);
+}
+
+void PLAT_quitVideoPreserve(void) {
+	quitVideoInternal(1);
 }
 
 void PLAT_clearVideo(SDL_Surface* screen) {
 	// SDL_FillRect(screen, NULL, 0); // TODO: revisit
 	SDL_FillRect(screen, NULL, SDL_transparentBlack);
 }
-void PLAT_clearAll(void) {
-	// ok honestely mixing SDL and OpenGL is really bad, but hey it works just got to sometimes clear gpu stuff and pull context back to SDL
-	// so yeah clear all layers and pull a flip() to make it switch back to SDL before clearing
-	PLAT_clearLayers(0);
-	PLAT_flip(vid.screen,0);
-	PLAT_clearLayers(0);
-	PLAT_flip(vid.screen,0);
-
-	// then do normal SDL clearing stuff
+void PLAT_clearAllNoPresent(void) {
 	PLAT_clearVideo(vid.screen);
+	PLAT_clearLayers(0);
 	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
 	SDL_RenderClear(vid.renderer);
+}
+
+void PLAT_clearAll(void) {
+	// ok honestely mixing SDL and OpenGL is really bad, but hey it works got to sometimes clear gpu stuff and pull context back to SDL
+	// Clear the CPU surface before uploading it, otherwise the first init
+	// present can flash uninitialised pixels.
+	PLAT_clearAllNoPresent();
+	PLAT_flip(vid.screen,0);
+	PLAT_clearLayers(0);
+	PLAT_flip(vid.screen,0);
 }
 
 void PLAT_setVsync(int vsync) {
@@ -1512,6 +1523,103 @@ restore:
 	return result;
 }
 
+#define FRAME_FILE_MAGIC 0x4E425546u // "NBUF"
+#define FRAME_FILE_VERSION 1u
+
+typedef struct {
+	uint32_t magic;
+	uint32_t version;
+	uint32_t width;
+	uint32_t height;
+	uint32_t pitch;
+} FrameFileHeader;
+
+int PLAT_saveFrameFile(const char* path, SDL_Surface* surface) {
+	if (!path || !surface || surface->w <= 0 || surface->h <= 0) return 0;
+	SDL_Surface* src = surface;
+	SDL_Surface* converted = NULL;
+	if (surface->format->format != SDL_PIXELFORMAT_ARGB8888) {
+		converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_ARGB8888, 0);
+		if (!converted) return 0;
+		src = converted;
+	}
+	FILE* file = fopen(path, "wb");
+	if (!file) {
+		if (converted) SDL_FreeSurface(converted);
+		return 0;
+	}
+	FrameFileHeader header;
+	memset(&header, 0, sizeof(header));
+	header.magic = FRAME_FILE_MAGIC;
+	header.version = FRAME_FILE_VERSION;
+	header.width = (uint32_t)src->w;
+	header.height = (uint32_t)src->h;
+	header.pitch = (uint32_t)src->w * 4u;
+	int ok = fwrite(&header, sizeof(header), 1, file) == 1;
+	if (ok && SDL_MUSTLOCK(src)) ok = SDL_LockSurface(src) == 0;
+	uint32_t* row = ok ? malloc((size_t)src->w * 4u) : NULL;
+	if (!row) ok = 0;
+	for (int y = 0; ok && y < src->h; y++) {
+		const uint32_t* in = (const uint32_t*)((const uint8_t*)src->pixels + (size_t)y * src->pitch);
+		for (int x = 0; x < src->w; x++) row[x] = in[x] | 0xFF000000u;
+		if (fwrite(row, 4u, (size_t)src->w, file) != (size_t)src->w) ok = 0;
+	}
+	if (SDL_MUSTLOCK(src)) SDL_UnlockSurface(src);
+	free(row);
+	if (fclose(file) != 0) ok = 0;
+	if (!ok) unlink(path);
+	if (converted) SDL_FreeSurface(converted);
+	return ok;
+}
+
+int PLAT_saveCurrentFrameFile(const char* path) {
+	if (!path || !vid.renderer || !vid.screen) return 0;
+	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, vid.screen->w, vid.screen->h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!out) return 0;
+	int ok = PLAT_captureScreenshot(out) == 0;
+	if (ok) ok = PLAT_saveFrameFile(path, out);
+	SDL_FreeSurface(out);
+	return ok;
+}
+
+SDL_Surface* PLAT_loadFrameFile(const char* path, int expected_w, int expected_h) {
+	if (!path) return NULL;
+	FILE* file = fopen(path, "rb");
+	if (!file) return NULL;
+	FrameFileHeader header;
+	if (fread(&header, sizeof(header), 1, file) != 1) {
+		fclose(file);
+		return NULL;
+	}
+	if (header.magic != FRAME_FILE_MAGIC || header.version != FRAME_FILE_VERSION ||
+			header.width == 0 || header.height == 0 ||
+			header.width > 4096 || header.height > 4096 ||
+			header.pitch != header.width * 4u ||
+			(expected_w > 0 && header.width != (uint32_t)expected_w) ||
+			(expected_h > 0 && header.height != (uint32_t)expected_h)) {
+		fclose(file);
+		return NULL;
+	}
+	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, (int)header.width, (int)header.height,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!out) {
+		fclose(file);
+		return NULL;
+	}
+	int ok = 1;
+	for (uint32_t y = 0; ok && y < header.height; y++) {
+		uint8_t* row = (uint8_t*)out->pixels + (size_t)y * out->pitch;
+		if (fread(row, 4u, header.width, file) != header.width) ok = 0;
+	}
+	fclose(file);
+	if (!ok) {
+		SDL_FreeSurface(out);
+		return NULL;
+	}
+	return out;
+}
+
 void PLAT_animateSurfaceOpacity(
 	SDL_Surface *inputSurface,
 	int x, int y, int w, int h,
@@ -1684,6 +1792,21 @@ void PLAT_beginSpringTransition(void) {
 	spring_new_ready = 0;
 	if (!ensure_spring_textures()) return;
 	render_composition_to(spring_old_tex);
+}
+
+void PLAT_beginSpringTransitionFromSurface(SDL_Surface* surface) {
+	spring_new_ready = 0;
+	if (!ensure_spring_textures() || !vid.renderer) return;
+	SDL_Texture* old_src = surface ? PLAT_createTextureFromSurface(surface) : NULL;
+	SDL_SetRenderTarget(vid.renderer, spring_old_tex);
+	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
+	SDL_RenderClear(vid.renderer);
+	if (old_src) {
+		SDL_SetTextureBlendMode(old_src, SDL_BLENDMODE_NONE);
+		SDL_RenderCopy(vid.renderer, old_src, NULL, NULL);
+		SDL_DestroyTexture(old_src);
+	}
+	SDL_SetRenderTarget(vid.renderer, NULL);
 }
 
 void PLAT_prepareSpringTransition(void) {

@@ -605,13 +605,24 @@ SDL_Surface *GFX_init(int mode)
 		LOG_info("missing inputs, you're about to segfault dummy!\n");
 	gfx.inputs = IMG_Load(input_path);
 
-	PLAT_clearAll();
+	int keep_previous = (getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF) ||
+		access("/tmp/nextui_return.raw", F_OK) == 0 ||
+		access("/tmp/nextui_launch.raw", F_OK) == 0;
+	if (keep_previous) PLAT_clearAllNoPresent();
+	else PLAT_clearAll();
 
 	return gfx.screen;
 }
-void GFX_quit(void)
-{
+static int gfx_quit_frame_saved = 0;
 
+void GFX_markQuitFrameSaved(void)
+{
+	gfx_quit_frame_saved = 1;
+}
+
+static void GFX_quitInternal(int preserve_video)
+{
 	TTF_CloseFont(font.display);
 	TTF_CloseFont(font.poster);
 	TTF_CloseFont(font.neo);
@@ -631,7 +642,24 @@ void GFX_quit(void)
 
 	GFX_freeAAScaler();
 
-	PLAT_quitVideo();
+	if (preserve_video)
+		PLAT_quitVideoPreserve();
+	else
+		PLAT_quitVideo();
+}
+
+void GFX_quitPreserve(void)
+{
+	GFX_quitInternal(1);
+}
+
+void GFX_quit(void)
+{
+	int return_to_launcher = getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF;
+	if (return_to_launcher && !gfx_quit_frame_saved)
+		PLAT_saveCurrentFrameFile("/tmp/nextui_return.raw");
+	GFX_quitInternal(return_to_launcher);
 }
 
 void GFX_setMode(int mode)

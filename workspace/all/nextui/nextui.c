@@ -496,6 +496,25 @@ static int restore_selected = 0;
 static int restore_start = 0;
 static int restore_end = 0;
 static int startgame = 0;
+
+// Launch/return transition state. The home page hands off to a Neo launch
+// card with the same GPU spring camera pan used between menu screens. The
+// final frame is saved so the app can hand back to home with a reverse pan.
+enum {
+	NEO_LAUNCH_GAME = 0,
+	NEO_LAUNCH_TOOL = 1,
+};
+static int neo_launch_pending = 0;
+static int neo_launch_keep_frame = 0;
+static int neo_launch_info_set = 0;
+static int neo_launch_ui_ready = 0;
+static int neo_launch_kind = NEO_LAUNCH_GAME;
+static char neo_launch_title[256] = "";
+static char neo_launch_meta[128] = "";
+static char neo_launch_cmd[1024] = "";
+static SDL_Surface* neo_startup_return_surface = NULL;
+static SDL_Surface* neo_startup_launch_surface = NULL;
+static int neo_startup_return_pending = 0;
 ///////////////////////////////////////
 
 #define MAX_RECENTS 24 // a multiple of all menu rows
@@ -1105,10 +1124,51 @@ static Array* getEntries(char* path){
 
 ///////////////////////////////////////
 
+static void Neo_launch_set_info(int kind, const char* title, const char* meta) {
+	neo_launch_kind = kind;
+	char clean[256] = "";
+	if (title && title[0]) {
+		snprintf(clean, sizeof(clean), "%s", title);
+		char* trimmed = clean;
+		trimSortingMeta(&trimmed);
+		if (trimmed != clean && trimmed && trimmed[0]) {
+			char stripped[256];
+			snprintf(stripped, sizeof(stripped), "%s", trimmed);
+			snprintf(clean, sizeof(clean), "%s", stripped);
+		}
+	}
+	if (!clean[0]) snprintf(clean, sizeof(clean), "%s", kind == NEO_LAUNCH_GAME ? "GAME" : "TOOL");
+	snprintf(neo_launch_title, sizeof(neo_launch_title), "%s", clean);
+	if (meta && meta[0]) snprintf(neo_launch_meta, sizeof(neo_launch_meta), "%s", meta);
+	else snprintf(neo_launch_meta, sizeof(neo_launch_meta), "%s", kind == NEO_LAUNCH_GAME ? "GAME" : "TOOL");
+	neo_launch_info_set = 1;
+}
+
+static void Neo_launch_begin_entry(Entry* self) {
+	if (!self) return;
+	if (self->type == ENTRY_ROM) {
+		char tag[256] = "";
+		if (self->path) getEmuName(self->path, tag);
+		Neo_launch_set_info(NEO_LAUNCH_GAME, self->name, tag);
+	}
+	else if (self->type == ENTRY_PAK) {
+		Neo_launch_set_info(NEO_LAUNCH_TOOL, self->name, "TOOL");
+	}
+}
+
 static void queueNext(char* cmd) {
 	LOG_info("cmd: %s\n", cmd);
-	putFile("/tmp/next", cmd);
-	quit = 1;
+	if (!neo_launch_ui_ready) {
+		// Boot-time auto resume launches before the UI exists.
+		unlink("/tmp/nextui_return.raw");
+		unlink("/tmp/nextui_launch.raw");
+		putFile("/tmp/next", cmd);
+		quit = 1;
+		return;
+	}
+	snprintf(neo_launch_cmd, sizeof(neo_launch_cmd), "%s", cmd);
+	neo_launch_pending = 1;
+	neo_launch_info_set = 0;
 }
 
 // based on https://stackoverflow.com/a/31775567/145965
@@ -1245,6 +1305,11 @@ static void openPak(char* path) {
 	// if (prefixMatch(ROMS_PATH, path)) {
 	// 	addRecent(path);
 	// }
+	if (!neo_launch_info_set) {
+		char title[256] = "";
+		getDisplayName(path, title);
+		Neo_launch_set_info(NEO_LAUNCH_TOOL, title, "TOOL");
+	}
 	saveLast(path);
 
 	char cmd[256];
@@ -1280,6 +1345,11 @@ static int runFnAction(int index) {
 		saveLast(entry->path);
 	}
 
+	if (!neo_launch_info_set) {
+		char title[256] = "";
+		getDisplayName(pak_path, title);
+		Neo_launch_set_info(NEO_LAUNCH_TOOL, title, "TOOL");
+	}
 	char cmd[256];
 	// NOTE: escapeSingleQuotes() modifies pak_path in place
 	snprintf(cmd, sizeof(cmd), "'%s/launch.sh'", escapeSingleQuotes(pak_path));
@@ -1288,6 +1358,13 @@ static int runFnAction(int index) {
 }
 static void openRom(char* path, char* last) {
 	LOG_info("openRom(%s,%s)\n", path, last);
+	if (!neo_launch_info_set) {
+		char title[256] = "";
+		char tag[256] = "";
+		getDisplayName(path, title);
+		getEmuName(path, tag);
+		Neo_launch_set_info(NEO_LAUNCH_GAME, title, tag);
+	}
 
 	char sd_path[256];
 	strcpy(sd_path, path);
@@ -1558,6 +1635,8 @@ static void toggleQuick(Entry* self)
 
 static void Entry_open(Entry* self) {
 	recent_alias = self->name;  // yiiikes
+	if (self->type == ENTRY_ROM || self->type == ENTRY_PAK)
+		Neo_launch_begin_entry(self);
 	if (self->type==ENTRY_ROM) {
 		startgame = 1;
 		char *last = NULL;
@@ -2968,6 +3047,158 @@ static int Neo_transition_screen_changed(int screen_id) {
 		(stack ? stack->count : 0) != neo_transition_depth;
 }
 
+///////////////////////////////////////
+// Launch transition
+
+static void Neo_launch_draw_page(int kind, const char* title, const char* meta,
+		int has_cart, float cart_aspect, SDL_Rect* out_panel,
+		int* out_cart_cx, int* out_cart_cy, int* out_cart_w) {
+	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
+	int pad = SCALE1(PADDING);
+	int border = Neo_border();
+	int shadow = Neo_shadow();
+	int hw_w = Neo_blitHardwareGroup(screen, 0);
+	const char* kicker = kind == NEO_LAUNCH_GAME ? "GAME / START" : "TOOL / START";
+	Neo_header(screen, kicker, title, screen->w - pad - hw_w - SCALE1(12));
+
+	int content_top = NEO_LIST_TOP;
+	int content_bottom = screen->h - pad - SCALE1(6);
+	SDL_Rect card = { pad, content_top, screen->w - pad * 2, content_bottom - content_top };
+	NEO_card(screen, card, Neo_paper(), border, shadow);
+
+	int inner = SCALE1(6);
+	int tag_h = SCALE1(11);
+	const char* kind_label = kind == NEO_LAUNCH_GAME ? "GAME" : "TOOL";
+	uint32_t kind_fill = kind == NEO_LAUNCH_GAME ? NEO_color(NEO_YELLOW) : NEO_color(NEO_ORANGE);
+	uint32_t meta_fill = kind == NEO_LAUNCH_GAME ? NEO_color(NEO_CYAN) : NEO_color(NEO_LILAC);
+	uint32_t panel_fill = kind == NEO_LAUNCH_GAME ? NEO_color(NEO_LILAC) : NEO_color(NEO_ORANGE);
+
+	int tag_y = card.y + inner;
+	int left_w = NEO_tag(screen, font.label,
+		kind_label,
+		card.x + inner, tag_y, tag_h, kind_fill);
+	if (meta && meta[0] && strcasecmp(meta, kind_label) != 0) {
+		int max_meta_w = MAX(1, card.w - inner * 2 - left_w - SCALE1(6));
+		char fitted[128];
+		NEO_fit_text(font.label, meta, fitted, sizeof(fitted), MAX(1, max_meta_w - SCALE1(12)));
+		int mw = NEO_tag_width(font.label, fitted);
+		NEO_tag_colored(screen, font.label, fitted,
+			card.x + card.w - inner - mw, tag_y, tag_h, meta_fill, NEO_color(NEO_ACCENT_INK));
+	}
+
+	int area_top = tag_y + tag_h + SCALE1(4);
+	int status_y = card.y + card.h - inner - tag_h;
+	int area_bottom = status_y - SCALE1(4);
+	int area_h = area_bottom - area_top;
+	if (area_h < 1) area_h = 1;
+	int area_w = card.w - inner * 2;
+	int panel_w = MIN(area_w, (int)(screen->w * 0.58f));
+	int panel_h = MIN(area_h, (int)(screen->h * 0.58f));
+	if (panel_h < 1) panel_h = 1;
+	SDL_Rect panel = { card.x + (card.w - panel_w) / 2,
+		area_top + (area_h - panel_h) / 2, panel_w, panel_h };
+	NEO_round_card(screen, panel, panel_fill, border, shadow, NEO_RADIUS);
+	if (out_panel) *out_panel = panel;
+
+	if (has_cart) {
+		int margin = SCALE1(5);
+		int max_w = panel.w - margin * 2;
+		int max_h = panel.h - margin * 2;
+		if (max_w < 1) max_w = 1;
+		if (max_h < 1) max_h = 1;
+		float aspect = cart_aspect > 0.5f ? cart_aspect : 1.69f;
+		int cw = MIN(max_w, (int)(screen->w * 0.36f));
+		int ch = (int)(cw / aspect);
+		if (ch > max_h) {
+			ch = max_h;
+			cw = (int)(ch * aspect);
+		}
+		if (out_cart_cx) *out_cart_cx = panel.x + panel.w / 2;
+		if (out_cart_cy) *out_cart_cy = panel.y + panel.h / 2;
+		if (out_cart_w) *out_cart_w = cw;
+	}
+	else {
+		int sticker = MIN(panel.w - SCALE1(12), panel.h - SCALE1(12));
+		if (sticker < SCALE1(12)) sticker = MIN(panel.w, panel.h);
+		sticker = sticker * 58 / 100;
+		if (sticker < 1) sticker = 1;
+		SDL_Rect sr = { panel.x + (panel.w - sticker) / 2,
+			panel.y + (panel.h - sticker) / 2, sticker, sticker };
+		NEO_card(screen, sr, Neo_paper(), border, shadow);
+		char letter[2] = { '?', 0 };
+		if (title && title[0] && (unsigned char)title[0] < 0x80) {
+			letter[0] = (char)toupper((unsigned char)title[0]);
+		}
+		int lh = TTF_FontHeight(font.display);
+		NEO_text(screen, font.display, letter, sr.x,
+			sr.y + (sr.h - lh) / 2, sr.w, Neo_ink(), 0);
+	}
+
+	NEO_tag_colored(screen, font.label, "STARTING...",
+		card.x + inner, status_y, tag_h, NEO_color(NEO_INK), NEO_color(NEO_PAPER));
+	NEO_text(screen, font.label,
+		kind == NEO_LAUNCH_GAME ? "LOADING GAME" : "OPENING APP",
+		card.x + inner, status_y + (tag_h - TTF_FontHeight(font.label)) / 2,
+		card.w - inner * 2, NEO_color(NEO_INK_SOFT), 1);
+}
+
+static void Neo_launch_animate_pan(int duration) {
+	if (duration < 1) duration = 1;
+	const Uint32 frame_ms = 16;
+	Uint32 start = SDL_GetTicks();
+	for (;;) {
+		Uint32 frame_start = SDL_GetTicks();
+		float t = (float)(frame_start - start) / (float)duration;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		GFX_drawSpringTransition(t, 1, 0, LAYER_THUMBNAIL, NEO_color(NEO_BG));
+		if (t >= 1.0f) break;
+		Uint32 spent = SDL_GetTicks() - frame_start;
+		if (spent < frame_ms) SDL_Delay(frame_ms - spent);
+	}
+	GFX_endSpringTransition(LAYER_THUMBNAIL);
+}
+
+static void Neo_launch_perform(void) {
+	int duration = CFG_getMenuTransitionDuration();
+	if (neo_transition_active) Neo_transition_finish_instant();
+
+	int have_cart = neo_cart_overlay_visible && neo_cart_overlay_cart &&
+		neo_cart_overlay_cart->texture && neo_cart_overlay_w > 0;
+	if (have_cart) {
+		GFX_clearLayers(LAYER_IDK2);
+		Neo_cart3d_draw_gpu(&neo_cart_overlay_cart->cart, neo_cart_overlay_cart->texture,
+			neo_cart_overlay_cx, neo_cart_overlay_cy, neo_cart_overlay_w,
+			neo_cart_overlay_yaw, neo_cart_overlay_pitch, 0.0f, 1.0f, LAYER_IDK2);
+	}
+	else {
+		GFX_clearLayers(LAYER_IDK2);
+	}
+	neo_cart_overlay_visible = 0;
+	GFX_beginSpringTransition();
+
+	GFX_clearLayers(LAYER_ALL);
+	SDL_Rect panel = {0};
+	int cart_cx = 0, cart_cy = 0, cart_w = 0;
+	float aspect = have_cart ? neo_cart_overlay_cart->cart.aspect : 1.69f;
+	Neo_launch_draw_page(neo_launch_kind, neo_launch_title, neo_launch_meta,
+		have_cart, aspect, &panel, &cart_cx, &cart_cy, &cart_w);
+	if (have_cart) {
+		Neo_cart3d_draw_gpu(&neo_cart_overlay_cart->cart, neo_cart_overlay_cart->texture,
+			cart_cx, cart_cy, cart_w,
+			neo_cart_overlay_yaw, neo_cart_overlay_pitch, 0.0f, 1.0f, LAYER_IDK2);
+	}
+	GFX_prepareSpringTransitionLiveBase();
+	Neo_launch_animate_pan(duration);
+
+	PLAT_saveCurrentFrameFile("/tmp/nextui_launch.raw");
+	unlink("/tmp/nextui_return.raw");
+	putFile("/tmp/next", neo_launch_cmd);
+	neo_launch_keep_frame = 1;
+	neo_launch_pending = 0;
+	quit = 1;
+}
+
 static void Neo_fit_text(TTF_Font* font, const char* in, char* out, int maxw) {
 	if (!in) { out[0] = '\0'; return; }
 	if (NEO_text_width(font, in) <= maxw) {
@@ -3732,6 +3963,36 @@ int main (int argc, char *argv[]) {
 	globalpill = SDL_CreateRGBSurfaceWithFormat(SDL_SWSURFACE, screen->w, SCALE1(PILL_SIZE), FIXED_DEPTH, screen->format->format);
 	SDL_UnlockMutex(animMutex);
 
+	// A raw frame left by a launched app/emulator lets the first home frame
+	// pan in from what the user was just looking at instead of flashing black.
+	neo_startup_return_surface = PLAT_loadFrameFile("/tmp/nextui_return.raw", screen->w, screen->h);
+	neo_startup_launch_surface = PLAT_loadFrameFile("/tmp/nextui_launch.raw", screen->w, screen->h);
+	unlink("/tmp/nextui_return.raw");
+	unlink("/tmp/nextui_launch.raw");
+	SDL_Surface* startup_frame = NULL;
+	if (neo_startup_return_surface) {
+		startup_frame = neo_startup_return_surface;
+		neo_startup_return_surface = NULL;
+	}
+	else if (neo_startup_launch_surface) {
+		startup_frame = neo_startup_launch_surface;
+		neo_startup_launch_surface = NULL;
+	}
+	if (neo_startup_launch_surface) {
+		SDL_FreeSurface(neo_startup_launch_surface);
+		neo_startup_launch_surface = NULL;
+	}
+	if (startup_frame && CFG_getMenuTransitions() != TRANSITION_OFF &&
+			Neo_transition_live_screen(currentScreen)) {
+		neo_startup_return_surface = startup_frame;
+		neo_startup_return_pending = 1;
+		animationdirection = SLIDE_RIGHT;
+	}
+	else if (startup_frame) {
+		SDL_FreeSurface(startup_frame);
+	}
+	neo_launch_ui_ready = 1;
+
 	//LOG_info("Start time time %ims\n",SDL_GetTicks());
 	while (!quit) {
 		GFX_startFrame();
@@ -4034,6 +4295,22 @@ int main (int argc, char *argv[]) {
 			}
 		}
 
+		if (neo_launch_pending) {
+			if (CFG_getMenuTransitions() != TRANSITION_OFF) {
+				Neo_launch_perform();
+			}
+			else {
+				unlink("/tmp/nextui_return.raw");
+				unlink("/tmp/nextui_launch.raw");
+				putFile("/tmp/next", neo_launch_cmd);
+				neo_launch_pending = 0;
+				neo_launch_info_set = 0;
+				startgame = 1;
+				quit = 1;
+			}
+			break;
+		}
+
 		if(dirty) {
 			if (currentScreen != SCREEN_GAMELIST) Neo_cart_overlay_hide();
 			SDL_Surface *tmpOldScreen = NULL;
@@ -4054,7 +4331,15 @@ int main (int argc, char *argv[]) {
 			}
 			if (spring_transition) {
 				if (neo_transition_active) Neo_transition_finish_instant();
-				GFX_beginSpringTransition();
+				if (neo_startup_return_pending && neo_startup_return_surface) {
+					PLAT_beginSpringTransitionFromSurface(neo_startup_return_surface);
+					SDL_FreeSurface(neo_startup_return_surface);
+					neo_startup_return_surface = NULL;
+					neo_startup_return_pending = 0;
+				}
+				else {
+					GFX_beginSpringTransition();
+				}
 			}
 			else if (animationdirection == ANIM_NONE && lastScreen==SCREEN_GAMELIST && currentScreen == SCREEN_GAMESWITCHER) {
 				tmpOldScreen = GFX_captureRendererToSurface();
@@ -4453,7 +4738,7 @@ int main (int argc, char *argv[]) {
 							animationdirection = ANIM_NONE;
 						}
 					}
-					if(lastScreen==SCREEN_OFF) {
+					if(lastScreen==SCREEN_OFF && !transition_incoming) {
 						GFX_animateSurfaceOpacity(blackBG,0,0,screen->w,screen->h,255,0,CFG_getMenuTransitions() ? 200:20,LAYER_THUMBNAIL);
 					}
 
@@ -4659,12 +4944,23 @@ int main (int argc, char *argv[]) {
 
 	if (neo_bg) SDL_FreeSurface(neo_bg);
 	neo_bg = NULL;
+	if (neo_startup_return_surface) {
+		SDL_FreeSurface(neo_startup_return_surface);
+		neo_startup_return_surface = NULL;
+	}
+	if (neo_startup_launch_surface) {
+		SDL_FreeSurface(neo_startup_launch_surface);
+		neo_startup_launch_surface = NULL;
+	}
 	Neo_cart_cache_clear();
 	Neo_transition_cleanup();
 	Neo_row_text_clear();
 	PLAT_setOverlayCallback(NULL);
 
-	GFX_quit(); // Cleanup video subsystem first to stop GPU threads
+	if (neo_launch_keep_frame)
+		GFX_quitPreserve(); // keep the launch card visible while the app starts
+	else
+		GFX_quit(); // Cleanup video subsystem first to stop GPU threads
 
 	// Now safe to free surfaces after GPU threads are stopped
 	if(blackBG)	SDL_FreeSurface(blackBG);
