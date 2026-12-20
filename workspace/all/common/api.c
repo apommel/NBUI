@@ -3482,6 +3482,17 @@ FALLBACK_IMPLEMENTATION int PLAT_lidChanged(int *state) { return 0; }
 ///////////////////////////////
 
 PAD_Context pad;
+static int pad_quit_requested = 0;
+
+void PAD_requestQuit(void)
+{
+	pad_quit_requested = 1;
+}
+
+int PAD_shouldQuit(void)
+{
+	return pad_quit_requested;
+}
 
 #define AXIS_DEADZONE 0x4000
 void PAD_setAnalog(int neg_id, int pos_id, int value, int repeat_at)
@@ -3958,7 +3969,8 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void)
 		}
 		else if (event.type == SDL_QUIT)
 		{
-			PWR_powerOff(0);
+			PAD_requestQuit();
+			continue;
 		}
 		else if (event.type == SDL_JOYDEVICEADDED || event.type == SDL_JOYDEVICEREMOVED)
 		{
@@ -4016,6 +4028,11 @@ FALLBACK_IMPLEMENTATION int PLAT_shouldWake(void)
 					return 0; // do it here so we eat the input
 				return 1;
 			}
+		}
+		else if (event.type == SDL_QUIT)
+		{
+			PAD_requestQuit();
+			return 1;
 		}
 	}
 	return 0;

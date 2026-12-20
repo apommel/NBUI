@@ -3936,6 +3936,10 @@ int main (int argc, char *argv[]) {
 		if (currentScreen == SCREEN_QUICKMENU && neo_qm_anim_start) dirty = 1;
 
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 		if (currentScreen != SCREEN_GAMELIST) Neo_cart_overlay_hide();
 
 		int selected = top->selected;

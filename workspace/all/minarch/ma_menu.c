@@ -738,6 +738,10 @@ static int OptionAchievements_showDetail(MenuList* list, int i) {
 	while (show_detail) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 		
 		// Check for input
 		if (PAD_justPressed(BTN_B)) {
@@ -957,6 +961,10 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 	while (show_menu) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 
 		// Rebuild filtered list only when filter changes
 		if (filter_dirty) {
@@ -1303,6 +1311,10 @@ int Menu_options(MenuList* list) {
 		
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 		if (PAD_justRepeated(BTN_UP)) {
 			selected -= 1;
 			if (selected<0) {
@@ -1921,6 +1933,11 @@ void Menu_loop(void) {
 		uint32_t now = SDL_GetTicks();
 
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			show_menu = 0;
+			break;
+		}
 		
 		if (PAD_justRepeated(BTN_UP)) {
 			selected -= 1;

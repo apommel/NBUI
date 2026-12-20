@@ -16,6 +16,10 @@ static uint32_t buttons = 0; // RETRO_DEVICE_ID_JOYPAD_* buttons
 static int ignore_menu = 0;
 void input_poll_callback(void) {
 	PAD_poll();
+	if (PAD_shouldQuit()) {
+		quit = 1;
+		return;
+	}
 
 	int show_setting = 0;
 	PWR_update(NULL, &show_setting, Menu_beforeSleep, Menu_afterSleep);

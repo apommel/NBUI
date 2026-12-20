@@ -1143,6 +1143,7 @@ static int progress_tick(const PakOpProgress* p, void* userdata) {
 	op_progress.overall_percent = overall;
 	GFX_startFrame();
 	PAD_poll();
+	if (PAD_shouldQuit()) return 1;
 	int cancel = p && p->cancellable && PAD_justPressed(BTN_B);
 	progress_draw();
 	GFX_flip(screen);
@@ -2811,6 +2812,7 @@ int main(int argc, char** argv) {
 	while (!quit_requested) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 		uint32_t now = SDL_GetTicks();
 
 		if (overlay.kind != OVERLAY_NONE) {

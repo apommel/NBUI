@@ -565,6 +565,9 @@ int PAD_justRepeated(int btn);
 int PAD_tappedMenu(uint32_t now); // special case, returns 1 on release of BTN_MENU within 250ms if BTN_PLUS/BTN_MINUS haven't been pressed
 int PAD_tappedSelect(uint32_t now); // special case, returns 1 on release of BTN_SELECT within 250ms if BTN_PLUS/BTN_MINUS haven't been pressed
 
+void PAD_requestQuit(void);
+int PAD_shouldQuit(void);
+
 ///////////////////////////////
 #define VIB_sleepStrength 4
 #define VIB_sleepDuration_ms 100

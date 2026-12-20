@@ -390,7 +390,7 @@ static void poll_sdl_input(uint32_t tick) {
 				btn = BTN_NONE;
 		}
 		else if (event.type == SDL_QUIT) {
-			PWR_powerOff(0);
+			PAD_requestQuit();
 			continue;
 		}
 		else if (event.type == SDL_JOYDEVICEADDED || event.type == SDL_JOYDEVICEREMOVED) {

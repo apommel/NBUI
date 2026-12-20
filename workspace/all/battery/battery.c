@@ -561,6 +561,7 @@ int main(int argc, char* argv[]) {
 	while (!quit) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 
 		if (!PAD_justPressed(BTN_MENU)) {
 			if (PAD_justRepeated(BTN_LEFT)) {

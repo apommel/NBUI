@@ -1207,6 +1207,7 @@ int main(int argc, char** argv) {
 	while (!quit) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 		if (state == UI_RUNNING) {
 			drain_child_output();
 			if (child_pid > 0) {

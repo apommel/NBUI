@@ -94,6 +94,7 @@ int main(int argc , char* argv[]) {
 		uint32_t frame_start = SDL_GetTicks();
 
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 
 		if (PAD_anyPressed() || PAD_anyJustReleased()) dirty = 1;
 		if (pad.laxis.x!=last_laxis.x || pad.laxis.y!=last_laxis.y || pad.raxis.x!=last_raxis.x || pad.raxis.y!=last_raxis.y) {
