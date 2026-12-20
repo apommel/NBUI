@@ -1060,7 +1060,9 @@ static void drawOverlayLocal(SDL_Surface* screen) {
     if (hasProgress) {
         char pct[8];
         snprintf(pct, sizeof(pct), "%d%%", overlayProgress);
-        int pctW = NEO_text_width(overlayFont, pct);
+        // Reserve the width of the widest percentage so the progress bar
+        // keeps a fixed length while the number changes.
+        int pctW = NEO_text_width(overlayFont, "100%");
         int pctH = TTF_FontHeight(overlayFont);
         int barGap = SCALE1(12);
         int barW = textW - pctW - barGap - SCALE1(2);

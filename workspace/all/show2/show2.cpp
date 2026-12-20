@@ -359,13 +359,24 @@ private:
             SDL_Surface* text_surface = TTF_RenderUTF8_Blended(font, current_text.c_str(), font_color);
             if (text_surface) {
                 int text_y = (screen->h * current_text_y_pct) / 100;
+                int max_w = screen->w - 40;
+                if (max_w < 1) max_w = 1;
+                int dst_w = text_surface->w;
+                int dst_h = text_surface->h;
+                if (dst_w > max_w) {
+                    dst_h = dst_h * max_w / dst_w;
+                    dst_w = max_w;
+                }
                 SDL_Rect text_dst = {
-                    (screen->w - text_surface->w) / 2,
+                    (screen->w - dst_w) / 2,
                     text_y,
-                    text_surface->w,
-                    text_surface->h
+                    dst_w,
+                    dst_h
                 };
-                SDL_BlitSurface(text_surface, nullptr, screen, &text_dst);
+                if (dst_w == text_surface->w && dst_h == text_surface->h)
+                    SDL_BlitSurface(text_surface, nullptr, screen, &text_dst);
+                else
+                    SDL_BlitScaled(text_surface, nullptr, screen, &text_dst);
                 SDL_FreeSurface(text_surface);
             }
         }
@@ -447,7 +458,8 @@ private:
 
         // Indeterminate progress animation (progress == -1)
         if (progress == -1) {
-            const float speed = 0.02f;
+            // Double-speed bounce for the always-dark install/update splash.
+            const float speed = 0.04f;
             const float segment_width = 0.3f;
             if (indeterminate_forward) {
                 indeterminate_pos += speed;

@@ -61,8 +61,15 @@ launcher.
 - Shipped as the 440x192 transparent `skeleton/SYSTEM/res/logo.png` (and the
   platform `install/logo.png` copies used by `show2`), the updated
   `Bootlogo.pak` NextUI presets (`bootlogo_minui_next.bmp` / `MinUI Next.bmp`),
-  and the H700 boot-shim `fbsplash` rendering. Install/update layouts remain
-  unchanged for now; they only receive the new logo.
+  and the H700 boot-shim `fbsplash` rendering.
+- The tg5040/tg5050 installer refreshes `/mnt/boot/bootlogo.bmp` from the
+  updated default preset during updates only when it still contains the old
+  shipped NextUI logo, so user-selected custom boot logos are preserved.
+- `show2` uses the embedded Space Grotesk Bold font and always-dark Neo palette
+  (`#181A21` background, `#ECEEF2` text). Its indeterminate install/update bar
+  matches the shared `NEO_progress` card style and bounces at double speed.
+  Install/update FIFO messages report the current stage (`Preparing files...`,
+  `Extracting ...`, `Finalizing ...`, `Starting NextUI...`).
 
 ## Type system
 
