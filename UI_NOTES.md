@@ -170,15 +170,16 @@ and graphs stay readable.
   fading through black; if an app cannot save a frame, the saved launch toast
   frame is used as the fallback. `Menu transitions` controls both directions;
   with transitions off launches keep the original direct handoff.
-- On the Brick, creating an SDL window makes the Mali fbdev EGL driver zero its
-  two display buffers, which are the panel's live framebuffer pages. While a
-  saved launch/return frame is waiting, the `tg5040` memset guard skips exactly
-  that zeroing so the panel keeps the outgoing frame instead of flashing black.
-  Once the renderer is ready, the shared video layer presents the saved frame
-  through the renderer as a complete, vsynced swap instead of copying it into a
-  scanning front buffer, so there is no tear. The frame remains visible while
-  the renderer, GL context and app state initialise, until the app presents its
-  first real frame.
+- On the Linux fbdev EGL targets (tg5040, tg5050 and H700), creating an SDL
+  window can make the display driver zero its freshly allocated display
+  buffers, which are the panel's live framebuffer pages. While a saved
+  launch/return frame is waiting, the shared framebuffer clear guard skips
+  exactly that zeroing so the panel keeps the outgoing frame instead of
+  flashing black. Once the renderer is ready, the shared video layer presents
+  the saved frame through the renderer as a complete, vsynced swap instead of
+  copying it into a scanning front buffer, so there is no tear. The frame
+  remains visible while the renderer, GL context and app state initialise,
+  until the app presents its first real frame.
 - When the launched app presents its first real frame, the shared video layer
   plays the forward half of the same spring pan: the current screen with its
   `BOOTING...` toast slides out to the left while the app's first frame enters
