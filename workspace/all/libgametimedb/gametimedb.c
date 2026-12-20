@@ -71,19 +71,31 @@ void get_rom_image_path(char *rom_file, char *out_image_path)
 {
     if (suffixMatch(rom_file, ".p8") || suffixMatch(rom_file, ".png")) {
         snprintf(out_image_path, STR_MAX - 1, ROMS_PATH "/%s", rom_file);
+        return;
     }
-    
+
     char *clean_rom_name = removeExtension(baseName(rom_file));
-    // this assumes all media resides in a top-level .media folder
-    //char *rom_folder = strtok(rom_file, "/");
-    //snprintf(out_image_path, STR_MAX - 1, ROMS_PATH "/%s/.media/%s.png", rom_folder, clean_rom_name);
-    // this assumes that roms in subfolders have corresponding game art in
-    // a .media folder in the respective subfolder
     char rom_folder_path[MAX_PATH];
     folderPath(rom_file, rom_folder_path);
 
-    snprintf(out_image_path, STR_MAX - 1, ROMS_PATH "/%s/.media/%s.png", rom_folder_path, clean_rom_name);
-    //LOG_debug("out_image_path: %s\n", out_image_path);
+    // Use the same support-2D cartridge/disc scans as the main UI. Missing
+    // scans fall back to the bundled per-system placeholder artwork.
+    static const char *suffixes[] = {
+        "support.png", "support-1.png", "support-2.png", "support-3.png",
+        "support-4.png", "support-5.png", "support-6.png",
+        "support-7.png", "support-8.png", "support-9.png",
+        NULL
+    };
+    out_image_path[0] = '\0';
+    char candidate[STR_MAX];
+    for (int i = 0; suffixes[i]; i++) {
+        snprintf(candidate, sizeof(candidate), ROMS_PATH "/%s/.media/%s.%s",
+            rom_folder_path, clean_rom_name, suffixes[i]);
+        if (access(candidate, R_OK) == 0) {
+            snprintf(out_image_path, STR_MAX - 1, "%s", candidate);
+            break;
+        }
+    }
     free(clean_rom_name);
 }
 
@@ -174,8 +186,8 @@ PlayActivities *play_activity_find_all(void)
         if (sqlite3_step(stmt) != SQLITE_ROW)
             break;
 
-        PlayActivity *entry = play_activities->play_activity[i] = (PlayActivity *)malloc(sizeof(PlayActivity));
-        ROM *rom = play_activities->play_activity[i]->rom = (ROM *)malloc(sizeof(ROM));
+        PlayActivity *entry = play_activities->play_activity[i] = (PlayActivity *)calloc(1, sizeof(PlayActivity));
+        ROM *rom = play_activities->play_activity[i]->rom = (ROM *)calloc(1, sizeof(ROM));
         entry->first_played_at = NULL;
         entry->last_played_at = NULL;
 

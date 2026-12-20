@@ -1,4 +1,5 @@
 // h700
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <linux/fb.h>
@@ -24,6 +25,7 @@
 #include <pthread.h>
 
 #include <dirent.h>
+#include "../../all/common/fb_clear_guard.h"
 #include <stdint.h>
 
 int panel_w = 640;
@@ -388,7 +390,7 @@ static void poll_sdl_input(uint32_t tick) {
 				btn = BTN_NONE;
 		}
 		else if (event.type == SDL_QUIT) {
-			PWR_powerOff(0);
+			PAD_requestQuit();
 			continue;
 		}
 		else if (event.type == SDL_JOYDEVICEADDED || event.type == SDL_JOYDEVICEREMOVED) {

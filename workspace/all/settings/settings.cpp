@@ -437,6 +437,11 @@ static void runUpdaterMode(Context &ctx, SDL_Surface *neo_bg)
     {
         GFX_startFrame();
         PAD_poll();
+        if (PAD_shouldQuit())
+        {
+            appQuit = true;
+            break;
+        }
 
         menu->handleInput(ctx.dirty, appQuit);
 
@@ -1124,6 +1129,11 @@ int main(int argc, char *argv[])
                     GFX_startFrame();
                     PAD_poll();
 
+                    if (PAD_shouldQuit()) {
+                        SDL_AtomicSet(&cancel, 1);
+                        MenuList::showOverlay("Cancelling sync...", OverlayDismissMode::None);
+                    }
+
                     if (PAD_justPressed(BTN_B)) {
                         SDL_AtomicSet(&cancel, 1);
                         MenuList::showOverlay("Cancelling sync...", OverlayDismissMode::None);
@@ -1263,6 +1273,11 @@ int main(int argc, char *argv[])
         {
             GFX_startFrame();
             PAD_poll();
+            if (PAD_shouldQuit())
+            {
+                appQuit = true;
+                break;
+            }
 
             ctx.menu->handleInput(ctx.dirty, appQuit);
 

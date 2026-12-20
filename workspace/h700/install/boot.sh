@@ -25,10 +25,31 @@ cd "$SCRIPT_DIR/$PLATFORM" || exit 1
 mkdir -p "$LOGS_PATH"
 echo "install: starting $(date)" > "$INSTALL_LOG"
 
+show2_text() {
+	if [ -p /tmp/show2.fifo ]; then
+		echo "TEXT:$1" > /tmp/show2.fifo 2>/dev/null || true
+	fi
+}
+
+WAS_INSTALLED="no"
+if [ -d "$SYSTEM_PATH/$PLATFORM" ]; then
+	WAS_INSTALLED="yes"
+fi
+START_TEXT="Preparing..."
+if [ -f "$UPDATE_PATH" ]; then
+	if [ "$WAS_INSTALLED" = "yes" ]; then
+		START_TEXT="Updating NBUI..."
+	else
+		START_TEXT="Installing NBUI..."
+	fi
+fi
+
 # Installation splash
 shim_log "Installing..."
 if [ -x ./show2.elf ]; then
-	./show2.elf --mode=daemon --image="logo.png" --text="Installing..." --logoheight=128 --progress=-1 >/dev/null 2>&1 &
+	./show2.elf --mode=daemon --image="logo.png" --text="$START_TEXT" --logoheight=128 --progress=-1 >/dev/null 2>&1 &
+	i=0
+	while [ ! -p /tmp/show2.fifo ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done
 fi
 
 h700_prepare_install
@@ -36,7 +57,8 @@ h700_prepare_install
 # generic NextUI package install
 for pakz in $PAKZ_PATH; do
 	if [ ! -e "$pakz" ]; then continue; fi
-	echo "TEXT:Extracting $pakz" > /tmp/show2.fifo 2>/dev/null || true
+	PAK_NAME=${pakz##*/}
+	show2_text "Extracting $PAK_NAME"
 	shim_log "extracting $pakz"
 	./unzip -o -d "$SDCARD_PATH" "$pakz" >> "$INSTALL_LOG" 2>&1
 	unzip_status=$?
@@ -46,7 +68,7 @@ for pakz in $PAKZ_PATH; do
 
 	# run postinstall if present
 	if [ -f "$SDCARD_PATH/post_install.sh" ]; then
-		echo "TEXT:Installing $pakz" > /tmp/show2.fifo 2>/dev/null || true
+		show2_text "Installing $PAK_NAME"
 		shim_log "running post_install.sh for $pakz"
 		sh "$SDCARD_PATH/post_install.sh" >> "$INSTALL_LOG" 2>&1
 		post_status=$?
@@ -58,17 +80,13 @@ done
 
 # install/update
 if [ -f "$UPDATE_PATH" ]; then
-	if [ -d "$SYSTEM_PATH/$PLATFORM" ]; then
-		echo "TEXT:Updating NextUI" > /tmp/show2.fifo 2>/dev/null || true
-	else
-		echo "TEXT:Installing NextUI" > /tmp/show2.fifo 2>/dev/null || true
-	fi
-
+	show2_text "Preparing files..."
 	# clean replacement for core paths
 	rm -rf "$SYSTEM_PATH/$PLATFORM/bin"
 	rm -rf "$SYSTEM_PATH/$PLATFORM/lib"
 	rm -rf "$SYSTEM_PATH/$PLATFORM/paks/MinUI.pak"
 
+	show2_text "Extracting NBUI files..."
 	shim_log "extracting $UPDATE_PATH"
 	./unzip -o "$UPDATE_PATH" -d "$SDCARD_PATH" >> "$INSTALL_LOG" 2>&1
 	unzip_status=$?
@@ -79,6 +97,11 @@ fi
 
 # the installed system finishes setup (also needed after standalone pakz installs)
 if [ -x "$SYSTEM_PATH/$PLATFORM/bin/install.sh" ]; then
+	if [ "$WAS_INSTALLED" = "yes" ]; then
+		show2_text "Finalizing update..."
+	else
+		show2_text "Finalizing install..."
+	fi
 	shim_log "running platform install.sh"
 	"$SYSTEM_PATH/$PLATFORM/bin/install.sh" >> "$INSTALL_LOG" 2>&1
 	install_status=$?
@@ -89,6 +112,7 @@ fi
 # launch NextUI
 LAUNCH_PATH="$SYSTEM_PATH/$PLATFORM/paks/MinUI.pak/launch.sh"
 if [ -x "$LAUNCH_PATH" ]; then
+	show2_text "Starting NBUI..."
 	shim_log "exec $LAUNCH_PATH"
 	exec "$LAUNCH_PATH"
 fi

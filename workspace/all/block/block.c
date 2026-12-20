@@ -154,6 +154,7 @@ int main(int argc, char* argv[]) {
 	while (!quit) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 
 		// TrimUI/Menu is the exit control. A tap exits; Menu + volume still
 		// adjusts brightness because PAD_tappedMenu ignores modified presses.

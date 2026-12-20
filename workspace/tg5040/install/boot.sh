@@ -35,13 +35,34 @@ if [ -f "$SDCARD_PATH/.media/splash_logo.png" ]; then
 	LOGO_PATH="$SDCARD_PATH/.media/splash_logo.png"
 fi
 
+show2_text() {
+	if [ -p /tmp/show2.fifo ]; then
+		echo "TEXT:$1" > /tmp/show2.fifo 2>/dev/null || true
+	fi
+}
+
+WAS_INSTALLED="no"
+if [ -d "$SYSTEM_PATH" ]; then
+	WAS_INSTALLED="yes"
+fi
+START_TEXT="Preparing..."
+if [ -f "$UPDATE_PATH" ]; then
+	if [ "$WAS_INSTALLED" = "yes" ]; then
+		START_TEXT="Updating NBUI..."
+	else
+		START_TEXT="Installing NBUI..."
+	fi
+fi
+
 if [ "$SHOW_SPLASH" = "yes" ] ; then
 	cd $(dirname "$0")/$PLATFORM
 	if [ "$DEVICE" = "brick" ] || [ "$DEVICE" = "brickpro" ]; then
-		./show2.elf --mode=daemon --image="$LOGO_PATH" --text="Installing..." --logoheight=144 --fontsize=32 --progress=-1 &
+		./show2.elf --mode=daemon --image="$LOGO_PATH" --text="$START_TEXT" --logoheight=144 --fontsize=32 --progress=-1 &
 	else
-		./show2.elf --mode=daemon --image="$LOGO_PATH" --text="Installing..." --logoheight=128 --progress=-1 &
+		./show2.elf --mode=daemon --image="$LOGO_PATH" --text="$START_TEXT" --logoheight=128 --progress=-1 &
 	fi
+	i=0
+	while [ ! -p /tmp/show2.fifo ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done
 	#sleep 0.5
 	#SHOW_PID=$!
 fi
@@ -66,7 +87,8 @@ echo 0 > /sys/class/led_anim/max_scale
 # generic NextUI package install
 for pakz in $PAKZ_PATH; do
 	if [ ! -e "$pakz" ]; then continue; fi
-	echo "TEXT:Extracting $pakz" > /tmp/show2.fifo
+	PAK_NAME=${pakz##*/}
+	show2_text "Extracting $PAK_NAME"
 	cd $(dirname "$0")/$PLATFORM
 
 	./unzip -o -d "$SDCARD_PATH" "$pakz" # >> $pakz.txt
@@ -74,7 +96,7 @@ for pakz in $PAKZ_PATH; do
 
 	# run postinstall if present
 	if [ -f $SDCARD_PATH/post_install.sh ]; then
-		echo "TEXT:Installing $pakz" > /tmp/show2.fifo
+		show2_text "Installing $PAK_NAME"
 		$SDCARD_PATH/post_install.sh # > $pakz_post.txt
 		rm -f $SDCARD_PATH/post_install.sh
 	fi
@@ -83,22 +105,23 @@ done
 # install/update
 if [ -f "$UPDATE_PATH" ]; then 
 	cd $(dirname "$0")/$PLATFORM
-	if [ -d "$SYSTEM_PATH" ]; then
-		echo "TEXT:Updating NextUI" > /tmp/show2.fifo
-	else
-		echo "TEXT:Installing NextUI" > /tmp/show2.fifo
-	fi
-
+	show2_text "Preparing files..."
 	# clean replacement for core paths
 	rm -rf $SYSTEM_PATH/$PLATFORM/bin
 	rm -rf $SYSTEM_PATH/$PLATFORM/lib
 	rm -rf $SYSTEM_PATH/$PLATFORM/paks/MinUI.pak
 
+	show2_text "Extracting NBUI files..."
 	./unzip -o "$UPDATE_PATH" -d "$SDCARD_PATH" # &> /mnt/SDCARD/unzip.txt
 	rm -f "$UPDATE_PATH"
 
 	# the updated system finishes the install/update
 	if [ -f $SYSTEM_PATH/$PLATFORM/bin/install.sh ]; then
+		if [ "$WAS_INSTALLED" = "yes" ]; then
+			show2_text "Finalizing update..."
+		else
+			show2_text "Finalizing install..."
+		fi
 		$SYSTEM_PATH/$PLATFORM/bin/install.sh # &> $SDCARD_PATH/log.txt
 	fi
 fi
@@ -107,6 +130,7 @@ fi
 
 LAUNCH_PATH="$SYSTEM_PATH/$PLATFORM/paks/MinUI.pak/launch.sh"
 if [ -f "$LAUNCH_PATH" ] ; then
+	show2_text "Starting NBUI..."
 	"$LAUNCH_PATH"
 fi
 killall trimui_inputd

@@ -102,8 +102,6 @@ static int jsmn_parse_primitive(jsmn_parser *parser, const char *js,
 	jsmntok_t *token;
 	int start = parser->pos;
 
-	parser->pos--;
-
 	for (; parser->pos < len && js[parser->pos] != '\0'; parser->pos++) {
 		switch (js[parser->pos]) {
 #ifndef JSMN_STRICT

@@ -2032,6 +2032,7 @@ int main(int argc, char** argv) {
 	while (!quit_requested) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 		uint32_t now = SDL_GetTicks();
 
 		if (ui_mode == UI_BROWSE) handle_browse(now, &dirty);

@@ -266,6 +266,7 @@ int main(int argc, char *argv[])
         while (!quit_msg) {
             GFX_startFrame();
             PAD_poll();
+            if (PAD_shouldQuit()) break;
             if (PAD_justPressed(BTN_B)) quit_msg = 1;
 
             if (msg_dirty) {
@@ -323,6 +324,7 @@ int main(int argc, char *argv[])
         uint32_t frame_start = SDL_GetTicks();
 		
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 
         PWR_update(&dirty, &show_setting, NULL, NULL);
         

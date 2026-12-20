@@ -22,6 +22,13 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <math.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#endif
 
 #if defined(__has_feature)
 #if __has_feature(thread_sanitizer)
@@ -37,6 +44,9 @@ static int shaderResetRequested = 0;
 
 static int ensure_spring_textures(void);
 static void destroy_spring_textures(void);
+static void launch_reveal_release(void);
+static int launch_reveal_play_layers(void);
+static int launch_reveal_play_gl(void);
 
 static SDL_BlendMode getPremultipliedBlendMode(void) {
 	return SDL_ComposeCustomBlendMode(
@@ -150,6 +160,11 @@ static int device_width;
 static int device_height;
 static int device_pitch;
 static uint32_t SDL_transparentBlack = 0;
+
+static SDL_Surface* launch_reveal_surface = NULL;
+static int launch_reveal_pending = 0;
+static int launch_reveal_playing = 0;
+static GLuint offscreen_render_fbo = 0;
 
 #define OVERLAYS_FOLDER SDCARD_PATH "/Overlays"
 
@@ -605,7 +620,48 @@ void PLAT_resetShaders() {
 	shaderResetRequested = 1;
 }
 
+static SDL_Surface* loadStartupFrame(int w, int h, int* out_is_launch) {
+	const char* path = NULL;
+	int is_launch = 0;
+	if (access("/tmp/nextui_return.raw", F_OK) == 0) path = "/tmp/nextui_return.raw";
+	else if (access("/tmp/nextui_launch.raw", F_OK) == 0) {
+		path = "/tmp/nextui_launch.raw";
+		is_launch = 1;
+	}
+	if (out_is_launch) *out_is_launch = is_launch;
+	if (!path) return NULL;
+	return PLAT_loadFrameFile(path, w, h);
+}
+
+void PLAT_presentFrame(SDL_Surface* frame) {
+	if (!frame || !vid.renderer || !vid.screen) return;
+	SDL_Surface* src = frame;
+	SDL_Surface* converted = NULL;
+	if (frame->format->format != SDL_PIXELFORMAT_ARGB8888) {
+		converted = SDL_ConvertSurfaceFormat(frame, SDL_PIXELFORMAT_ARGB8888, 0);
+		if (!converted) return;
+		src = converted;
+	}
+	SDL_Texture* tex = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888,
+		SDL_TEXTUREACCESS_STATIC, src->w, src->h);
+	if (tex) {
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+		if (SDL_UpdateTexture(tex, NULL, src->pixels, src->pitch) == 0) {
+			SDL_SetRenderTarget(vid.renderer, NULL);
+			SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
+			SDL_RenderClear(vid.renderer);
+			SDL_RenderCopy(vid.renderer, tex, NULL, NULL);
+			SDL_RenderPresent(vid.renderer);
+		}
+		SDL_DestroyTexture(tex);
+	}
+	if (converted) SDL_FreeSurface(converted);
+}
+
 SDL_Surface* PLAT_initVideo(void) {
+	int w = FIXED_WIDTH;
+	int h = FIXED_HEIGHT;
+	int p = FIXED_PITCH;
 
 #if NEXTUI_TSAN
 	/*
@@ -620,6 +676,17 @@ SDL_Surface* PLAT_initVideo(void) {
 	//SDL_LogSetAllPriority(SDL_LOG_PRIORITY_VERBOSE);
 	SDL_InitSubSystem(SDL_INIT_VIDEO);
 	SDL_ShowCursor(0);
+
+	// Read the saved launch/return frame before creating the window so the
+	// handoff only has to copy it onto the panel once SDL takes it over.
+	int startup_is_launch = 0;
+	SDL_Surface* startup_frame = loadStartupFrame(w, h, &startup_is_launch);
+	if (startup_frame && startup_is_launch && getenv("NEXTUI_LAUNCHED")) {
+		// Keep the launch card around for the reveal transition when the app
+		// presents its first real frame.
+		launch_reveal_surface = startup_frame;
+		launch_reveal_pending = 1;
+	}
 
 //	SDL_version compiled;
 //	SDL_version linked;
@@ -648,10 +715,6 @@ SDL_Surface* PLAT_initVideo(void) {
 //	SDL_GetCurrentDisplayMode(0, &mode);
 //	LOG_info("Current display mode: %ix%i (%s)\n", mode.w,mode.h, SDL_GetPixelFormatName(mode.format));
 
-	int w = FIXED_WIDTH;
-	int h = FIXED_HEIGHT;
-	int p = FIXED_PITCH;
-
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 	SDL_SetHint(SDL_HINT_RENDER_DRIVER,"opengl");
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"1");
@@ -661,6 +724,12 @@ SDL_Surface* PLAT_initVideo(void) {
 	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
 	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
 
+	// The Mali fbdev EGL driver zeroes its freshly allocated display buffers
+	// (the live framebuffer pages) while creating the window surface. Keep the
+	// outgoing frame visible instead of blanking the panel for a flash.
+#ifdef PLATFORM_HAS_FB_CLEAR_GUARD
+	if (startup_frame) PLAT_guardDisplayClear(1, (size_t)w * (size_t)h * 4u);
+#endif
 	vid.window   = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w,h, SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN);
 	if (!vid.window) {
 		// Some GL stacks do not expose a 4x visual. Try 2x before disabling
@@ -674,6 +743,9 @@ SDL_Surface* PLAT_initVideo(void) {
 		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
 		vid.window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w,h, SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN);
 	}
+#ifdef PLATFORM_HAS_FB_CLEAR_GUARD
+	PLAT_guardDisplayClear(0, 0);
+#endif
 	if (!vid.window) {
 		LOG_error("SDL_CreateWindow failed: %s\n", SDL_GetError());
 		exit(1);
@@ -750,6 +822,14 @@ SDL_Surface* PLAT_initVideo(void) {
 	// Allocate the transition targets up front so the first menu transition
 	// does not pay for texture creation.
 	ensure_spring_textures();
+	// Present the saved launch/return frame through the renderer so the swap is
+	// a complete, vsynced page flip instead of a tearing front-buffer copy. The
+	// panel kept the outgoing frame visible since the window clear was skipped.
+	if (startup_frame) PLAT_presentFrame(startup_frame);
+	if (startup_frame && startup_frame != launch_reveal_surface) {
+		SDL_FreeSurface(startup_frame);
+		startup_frame = NULL;
+	}
 
 	return vid.screen;
 }
@@ -805,10 +885,13 @@ static void clearVideo(void) {
 	}
 }
 
-void PLAT_quitVideo(void) {
-	clearVideo();
-	// clear fb0 while we still own the display, a DRM fbdev gets restored on quit
-	system("cat /dev/zero > /dev/fb0 2>/dev/null");
+static void quitVideoInternal(int preserve) {
+	launch_reveal_release();
+	if (!preserve) {
+		clearVideo();
+		// clear fb0 while we still own the display, a DRM fbdev gets restored on quit
+		system("cat /dev/zero > /dev/fb0 2>/dev/null");
+	}
 
 	// Make sure the GL context is current before tearing down textures/renderer
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
@@ -847,22 +930,34 @@ void PLAT_quitVideo(void) {
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
+void PLAT_quitVideo(void) {
+	quitVideoInternal(0);
+}
+
+void PLAT_quitVideoPreserve(void) {
+	quitVideoInternal(1);
+}
+
 void PLAT_clearVideo(SDL_Surface* screen) {
 	// SDL_FillRect(screen, NULL, 0); // TODO: revisit
 	SDL_FillRect(screen, NULL, SDL_transparentBlack);
 }
-void PLAT_clearAll(void) {
-	// ok honestely mixing SDL and OpenGL is really bad, but hey it works just got to sometimes clear gpu stuff and pull context back to SDL
-	// so yeah clear all layers and pull a flip() to make it switch back to SDL before clearing
-	PLAT_clearLayers(0);
-	PLAT_flip(vid.screen,0);
-	PLAT_clearLayers(0);
-	PLAT_flip(vid.screen,0);
-
-	// then do normal SDL clearing stuff
+void PLAT_clearAllNoPresent(void) {
 	PLAT_clearVideo(vid.screen);
+	PLAT_clearLayers(0);
+}
+
+void PLAT_clearAll(void) {
+	// ok honestely mixing SDL and OpenGL is really bad, but hey it works got to sometimes clear gpu stuff and pull context back to SDL
+	// Clear the CPU surface before uploading it, otherwise the first init
+	// present can flash uninitialised pixels.
+	PLAT_clearAllNoPresent();
+	if (launch_reveal_pending) return;
 	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
 	SDL_RenderClear(vid.renderer);
+	PLAT_flip(vid.screen,0);
+	PLAT_clearLayers(0);
+	PLAT_flip(vid.screen,0);
 }
 
 void PLAT_setVsync(int vsync) {
@@ -1452,6 +1547,12 @@ static void presentWithOverlay(void) {
 
 // super fast without update_texture to draw screen
 void PLAT_GPU_Flip() {
+	if (launch_reveal_pending && !launch_reveal_playing) {
+		resizeVideo(device_width, device_height, FIXED_PITCH);
+		SDL_UpdateTexture(vid.stream_layer1, NULL, vid.screen->pixels, vid.screen->pitch);
+		if (launch_reveal_play_layers()) return;
+		launch_reveal_release();
+	}
 	SDL_RenderClear(vid.renderer);
 	SDL_RenderCopy(vid.renderer, vid.target_layer1, NULL, NULL);
 	SDL_RenderCopy(vid.renderer, vid.target_layer2, NULL, NULL);
@@ -1511,6 +1612,103 @@ restore:
 	                           previous_b, previous_a) != 0) result = -1;
 	SDL_DestroyTexture(capture_target);
 	return result;
+}
+
+#define FRAME_FILE_MAGIC 0x4E425546u // "NBUF"
+#define FRAME_FILE_VERSION 1u
+
+typedef struct {
+	uint32_t magic;
+	uint32_t version;
+	uint32_t width;
+	uint32_t height;
+	uint32_t pitch;
+} FrameFileHeader;
+
+int PLAT_saveFrameFile(const char* path, SDL_Surface* surface) {
+	if (!path || !surface || surface->w <= 0 || surface->h <= 0) return 0;
+	SDL_Surface* src = surface;
+	SDL_Surface* converted = NULL;
+	if (surface->format->format != SDL_PIXELFORMAT_ARGB8888) {
+		converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_ARGB8888, 0);
+		if (!converted) return 0;
+		src = converted;
+	}
+	FILE* file = fopen(path, "wb");
+	if (!file) {
+		if (converted) SDL_FreeSurface(converted);
+		return 0;
+	}
+	FrameFileHeader header;
+	memset(&header, 0, sizeof(header));
+	header.magic = FRAME_FILE_MAGIC;
+	header.version = FRAME_FILE_VERSION;
+	header.width = (uint32_t)src->w;
+	header.height = (uint32_t)src->h;
+	header.pitch = (uint32_t)src->w * 4u;
+	int ok = fwrite(&header, sizeof(header), 1, file) == 1;
+	if (ok && SDL_MUSTLOCK(src)) ok = SDL_LockSurface(src) == 0;
+	uint32_t* row = ok ? malloc((size_t)src->w * 4u) : NULL;
+	if (!row) ok = 0;
+	for (int y = 0; ok && y < src->h; y++) {
+		const uint32_t* in = (const uint32_t*)((const uint8_t*)src->pixels + (size_t)y * src->pitch);
+		for (int x = 0; x < src->w; x++) row[x] = in[x] | 0xFF000000u;
+		if (fwrite(row, 4u, (size_t)src->w, file) != (size_t)src->w) ok = 0;
+	}
+	if (SDL_MUSTLOCK(src)) SDL_UnlockSurface(src);
+	free(row);
+	if (fclose(file) != 0) ok = 0;
+	if (!ok) unlink(path);
+	if (converted) SDL_FreeSurface(converted);
+	return ok;
+}
+
+int PLAT_saveCurrentFrameFile(const char* path) {
+	if (!path || !vid.renderer || !vid.screen) return 0;
+	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, vid.screen->w, vid.screen->h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!out) return 0;
+	int ok = PLAT_captureScreenshot(out) == 0;
+	if (ok) ok = PLAT_saveFrameFile(path, out);
+	SDL_FreeSurface(out);
+	return ok;
+}
+
+SDL_Surface* PLAT_loadFrameFile(const char* path, int expected_w, int expected_h) {
+	if (!path) return NULL;
+	FILE* file = fopen(path, "rb");
+	if (!file) return NULL;
+	FrameFileHeader header;
+	if (fread(&header, sizeof(header), 1, file) != 1) {
+		fclose(file);
+		return NULL;
+	}
+	if (header.magic != FRAME_FILE_MAGIC || header.version != FRAME_FILE_VERSION ||
+			header.width == 0 || header.height == 0 ||
+			header.width > 4096 || header.height > 4096 ||
+			header.pitch != header.width * 4u ||
+			(expected_w > 0 && header.width != (uint32_t)expected_w) ||
+			(expected_h > 0 && header.height != (uint32_t)expected_h)) {
+		fclose(file);
+		return NULL;
+	}
+	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, (int)header.width, (int)header.height,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!out) {
+		fclose(file);
+		return NULL;
+	}
+	int ok = 1;
+	for (uint32_t y = 0; ok && y < header.height; y++) {
+		uint8_t* row = (uint8_t*)out->pixels + (size_t)y * out->pitch;
+		if (fread(row, 4u, header.width, file) != header.width) ok = 0;
+	}
+	fclose(file);
+	if (!ok) {
+		SDL_FreeSurface(out);
+		return NULL;
+	}
+	return out;
 }
 
 void PLAT_animateSurfaceOpacity(
@@ -1685,6 +1883,144 @@ void PLAT_beginSpringTransition(void) {
 	spring_new_ready = 0;
 	if (!ensure_spring_textures()) return;
 	render_composition_to(spring_old_tex);
+}
+
+void PLAT_beginSpringTransitionFromSurface(SDL_Surface* surface) {
+	spring_new_ready = 0;
+	if (!ensure_spring_textures() || !vid.renderer) return;
+	SDL_Texture* old_src = surface ? PLAT_createTextureFromSurface(surface) : NULL;
+	SDL_SetRenderTarget(vid.renderer, spring_old_tex);
+	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
+	SDL_RenderClear(vid.renderer);
+	if (old_src) {
+		SDL_SetTextureBlendMode(old_src, SDL_BLENDMODE_NONE);
+		SDL_RenderCopy(vid.renderer, old_src, NULL, NULL);
+		SDL_DestroyTexture(old_src);
+	}
+	SDL_SetRenderTarget(vid.renderer, NULL);
+}
+
+static void launch_reveal_release(void) {
+	if (launch_reveal_surface) {
+		SDL_FreeSurface(launch_reveal_surface);
+		launch_reveal_surface = NULL;
+	}
+	launch_reveal_pending = 0;
+	launch_reveal_playing = 0;
+}
+
+static uint32_t launch_reveal_bg_color(void) {
+	if (!launch_reveal_surface || !launch_reveal_surface->pixels) return 0x000000FFu;
+	Uint32 pixel = *(const Uint32*)launch_reveal_surface->pixels;
+	Uint8 r = 0, g = 0, b = 0, a = 255;
+	SDL_GetRGBA(pixel, launch_reveal_surface->format, &r, &g, &b, &a);
+	return ((uint32_t)r << 24) | ((uint32_t)g << 16) | ((uint32_t)b << 8) | 0xFFu;
+}
+
+static int install_spring_new_surface(SDL_Surface* frame) {
+	if (!frame || !vid.renderer || !spring_new_tex || !vid.screen) return 0;
+	if (frame->w != vid.screen->w || frame->h != vid.screen->h) return 0;
+	if (frame->format->format != SDL_PIXELFORMAT_ARGB8888) return 0;
+	SDL_Texture* src = PLAT_createTextureFromSurface(frame);
+	if (!src) return 0;
+	SDL_SetTextureBlendMode(src, SDL_BLENDMODE_NONE);
+	SDL_SetRenderTarget(vid.renderer, spring_new_tex);
+	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
+	SDL_RenderClear(vid.renderer);
+	SDL_RenderCopy(vid.renderer, src, NULL, NULL);
+	SDL_SetRenderTarget(vid.renderer, NULL);
+	SDL_DestroyTexture(src);
+	spring_new_ready = 1;
+	return 1;
+}
+
+static void draw_launch_reveal_frame(float progress, uint32_t bg) {
+	if (!spring_old_tex || !spring_new_tex || !spring_new_ready ||
+			!vid.renderer || !vid.screen) return;
+	if (progress < 0.0f) progress = 0.0f;
+	if (progress > 1.0f) progress = 1.0f;
+
+	int w = vid.screen->w;
+	int h = vid.screen->h;
+	float e = spring_ease(progress);
+	int ox = (int)(-e * w);
+	int nx = ox + w;
+
+	SDL_SetRenderTarget(vid.renderer, NULL);
+	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
+	SDL_RenderClear(vid.renderer);
+	render_color(vid.renderer, bg);
+	SDL_RenderFillRect(vid.renderer, NULL);
+	SDL_Rect oldDst = {ox, 0, w, h};
+	SDL_Rect newDst = {nx, 0, w, h};
+	SDL_RenderCopy(vid.renderer, spring_old_tex, NULL, &oldDst);
+	SDL_RenderCopy(vid.renderer, spring_new_tex, NULL, &newDst);
+	presentWithOverlay();
+}
+
+static void run_launch_reveal(void) {
+	uint32_t bg = launch_reveal_bg_color();
+	int duration = CFG_getMenuTransitions() == TRANSITION_OFF
+		? 1 : CFG_getMenuTransitionDuration();
+	if (duration < 1) duration = 1;
+	const int frame_ms = 16;
+	Uint32 start = SDL_GetTicks();
+	for (;;) {
+		Uint32 frame_start = SDL_GetTicks();
+		float t = (float)(frame_start - start) / (float)duration;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		draw_launch_reveal_frame(t, bg);
+		if (t >= 1.0f) break;
+		Uint32 spent = SDL_GetTicks() - frame_start;
+		if (spent < (Uint32)frame_ms) SDL_Delay(frame_ms - spent);
+	}
+	spring_new_ready = 0;
+	launch_reveal_release();
+}
+
+static int launch_reveal_play_layers(void) {
+	if (!launch_reveal_pending || launch_reveal_playing || !launch_reveal_surface) return 0;
+	if (!vid.renderer || !vid.screen || !ensure_spring_textures()) return 0;
+	launch_reveal_playing = 1;
+	PLAT_beginSpringTransitionFromSurface(launch_reveal_surface);
+	render_composition_to(spring_new_tex);
+	spring_new_ready = 1;
+	run_launch_reveal();
+	return 1;
+}
+
+static int launch_reveal_play_surface(SDL_Surface* frame) {
+	if (!launch_reveal_pending || launch_reveal_playing || !launch_reveal_surface) return 0;
+	if (!vid.renderer || !vid.screen || !ensure_spring_textures()) return 0;
+	launch_reveal_playing = 1;
+	PLAT_beginSpringTransitionFromSurface(launch_reveal_surface);
+	if (!install_spring_new_surface(frame)) {
+		launch_reveal_playing = 0;
+		return 0;
+	}
+	run_launch_reveal();
+	return 1;
+}
+
+static int launch_reveal_play_gl(void) {
+	if (!launch_reveal_pending || launch_reveal_playing || !launch_reveal_surface) return 0;
+	int cw = 0, ch = 0;
+	unsigned char* pixels = PLAT_GL_screenCapture(&cw, &ch);
+	if (!pixels) return 0;
+	SDL_Surface* raw = SDL_CreateRGBSurfaceWithFormatFrom(
+		pixels, cw, ch, 32, cw * 4, SDL_PIXELFORMAT_ABGR8888);
+	if (!raw) {
+		free(pixels);
+		return 0;
+	}
+	SDL_Surface* converted = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
+	SDL_FreeSurface(raw);
+	free(pixels);
+	if (!converted) return 0;
+	int ok = launch_reveal_play_surface(converted);
+	SDL_FreeSurface(converted);
+	return ok;
 }
 
 void PLAT_prepareSpringTransition(void) {
@@ -1990,7 +2326,7 @@ void setRectToAspectRatio(SDL_Rect* dst_rect) {
 
 void PLAT_blitRenderer(GFX_Renderer* renderer) {
 	vid.blit = renderer;
-	SDL_RenderClear(vid.renderer);
+	if (!launch_reveal_pending) SDL_RenderClear(vid.renderer);
 	resizeVideo(vid.blit->true_w,vid.blit->true_h,vid.blit->src_p);
 }
 
@@ -2020,6 +2356,10 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 	if (!vid.blit) {
         resizeVideo(device_width, device_height, FIXED_PITCH); // !!!???
         SDL_UpdateTexture(vid.stream_layer1, NULL, vid.screen->pixels, vid.screen->pitch);
+		if (launch_reveal_pending && !launch_reveal_playing) {
+			if (launch_reveal_play_layers()) return;
+			launch_reveal_release();
+		}
 		SDL_RenderCopy(vid.renderer, vid.target_layer1, NULL, NULL);
 		SDL_RenderCopy(vid.renderer, vid.target_layer2, NULL, NULL);
         SDL_RenderCopy(vid.renderer, vid.stream_layer1, NULL, NULL);
@@ -2236,7 +2576,7 @@ void runShaderPass(ShaderPass * shader_pass, GLuint src_texture,
         }
 
     } else {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, offscreen_render_fbo);
     }
 
 	if(shader_pass->alpha==1) {
@@ -2379,10 +2719,6 @@ void PLAT_GL_Swap() {
 
     static int lastframecount = 0;
     if (reloadShaderTextures) lastframecount = frame_count;
-    if (frame_count < lastframecount + 3 || notif.clear_frames > 0) {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (notif.clear_frames > 0) notif.clear_frames--;
-    }
 
     SDL_Rect dst_rect = {0, 0, device_width, device_height};
     setRectToAspectRatio(&dst_rect);
@@ -2392,6 +2728,35 @@ void PLAT_GL_Swap() {
     }
 
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
+
+	// On the first frame after launch, render into an offscreen FBO instead
+	// of the display so the reveal transition owns both frames. This keeps
+	// the launch card visible until the transition's first frame is ready.
+	static GLuint reveal_fbo = 0;
+	static GLuint reveal_tex = 0;
+	int reveal_offline = launch_reveal_pending && !launch_reveal_playing;
+	if (reveal_offline) {
+		if (!reveal_fbo) glGenFramebuffers(1, &reveal_fbo);
+		if (!reveal_tex) glGenTextures(1, &reveal_tex);
+		glBindTexture(GL_TEXTURE_2D, reveal_tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, device_width, device_height,
+			0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		glBindFramebuffer(GL_FRAMEBUFFER, reveal_fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+			GL_TEXTURE_2D, reveal_tex, 0);
+		glViewport(0, 0, device_width, device_height);
+		glClearColor(0, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		offscreen_render_fbo = reveal_fbo;
+	}
+	else if (frame_count < lastframecount + 3 || notif.clear_frames > 0) {
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		if (notif.clear_frames > 0) notif.clear_frames--;
+	}
 
 	static GLuint effect_tex = 0;
 	static int effect_w = 0, effect_h = 0;
@@ -2628,6 +2993,31 @@ void PLAT_GL_Swap() {
 			GL_NONE,
 			notif.x, notif.y, notif.tex_w, notif.tex_h);
     }
+
+	if (launch_reveal_pending && !launch_reveal_playing) {
+		int played = launch_reveal_play_gl();
+		if (reveal_offline) {
+			SDL_GL_MakeCurrent(vid.window, vid.gl_context);
+			offscreen_render_fbo = 0;
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			if (reveal_tex) {
+				glDeleteTextures(1, &reveal_tex);
+				reveal_tex = 0;
+			}
+			if (reveal_fbo) {
+				glDeleteFramebuffers(1, &reveal_fbo);
+				reveal_fbo = 0;
+			}
+		}
+		if (played) {
+			frame_count++;
+			reloadShaderTextures = 0;
+			shaderResetRequested = 0;
+			return;
+		}
+		launch_reveal_release();
+		if (reveal_offline) return;
+	}
 
 	SDL_GL_SwapWindow(vid.window);
 

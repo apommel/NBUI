@@ -25,6 +25,7 @@
 #include <pthread.h>
 
 #include <dirent.h>
+#include "../../all/common/fb_clear_guard.h"
 
 static SDL_Joystick **joysticks = NULL;
 static int num_joysticks = 0;

@@ -536,6 +536,8 @@ namespace
         {
             GFX_startFrame();
             PAD_poll();
+            if (PAD_shouldQuit())
+                break;
             if (PAD_justPressed(BTN_A))
             {
                 accepted = true;
@@ -939,7 +941,7 @@ namespace OTA
         auto cancelled = []() {
             GFX_startFrame();
             PAD_poll();
-            bool b = PAD_justPressed(BTN_B);
+            bool b = PAD_shouldQuit() || PAD_justPressed(BTN_B);
             GFX_sync();
             return b;
         };
@@ -1076,6 +1078,9 @@ namespace OTA
         {
             GFX_startFrame();
             PAD_poll();
+
+            if (PAD_shouldQuit())
+                progress.cancel = true;
 
             if (progress.cancellable && PAD_justPressed(BTN_B))
                 progress.cancel = true;

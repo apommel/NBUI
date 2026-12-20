@@ -183,7 +183,9 @@ make
 
 ## Notes
 
-- Font is embedded in the binary - no external font files needed
+- Packaged default colors are the dark-mode Neo palette: background `0x161B23`, text `0xEDEDE9`
+- Fonts are embedded (Space Grotesk Bold) - no external font files needed
+- Progress bars use the shared app-style dark-mode `NEO_progress` card: ink border, offset black hard shadow, dark track and yellow inset fill; indeterminate progress bounces inside the track
 - Simple and progress modes run until killed (Ctrl+C or external signal)
 - Daemon mode can be exited via FIFO QUIT command or Ctrl+C
 - In daemon mode, the FIFO blocks until a reader connects

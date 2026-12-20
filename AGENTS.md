@@ -13,13 +13,19 @@
 
 - `CI` (`ci.yaml`) and `Development/Desktop` (`dev.yaml`) are disabled manually
   in GitHub Actions; do not wait on them. Verify with local builds or a release.
+- **NBUI versioning:** releases are tagged `YY.X` (no `v` prefix), where `YY`
+  is the current two-digit UTC year and `X` increments by 1 on every NBUI
+  release, independent of year changes. Counting from 0 at the first public
+  NBUI release, the eight releases `v6.15.1` through `v6.18.0` are updates
+  `0` through `7`, so the first release under the new scheme is `26.8`.
+  The release workflow computes the next tag from the latest `YY.X` tag (and
+  defaults to `26.8` before the first one exists).
 - Releases are cut from `main` by manually dispatching the active
   **Release NextUI** workflow (`release.yaml`). It computes and pushes the next
-  tag, builds `all`/`base`/`extras` zips plus `UpdaterNB.pakz`, and publishes
-  the GitHub release:
+  `YY.X` tag, builds `all`/`base`/`extras` zips plus `UpdaterNB.pakz`, and
+  publishes the GitHub release:
   ```sh
-  gh workflow run release.yaml --repo radther/NBUI --ref main -f release_type=patch
-  # release_type: patch | minor | major
+  gh workflow run release.yaml --repo radther/NBUI --ref main
   gh run list --repo radther/NBUI --workflow release.yaml --limit 3
   gh run watch <run-id> --repo radther/NBUI --exit-status
   gh release view <tag> --repo radther/NBUI

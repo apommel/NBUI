@@ -17,6 +17,10 @@ int Menu_messageWithFont(char* message, char** pairs, TTF_Font* f) {
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) break;
 
@@ -283,6 +287,10 @@ static int OptionControls_bind(MenuList* list, int i) {
 	while (!bound) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 
 		// NOTE: off by one because of the initial NONE value
 		for (int id=0; id<=LOCAL_BUTTON_COUNT; id++) {
@@ -397,6 +405,10 @@ static int OptionShortcuts_bind(MenuList* list, int i) {
 	while (!bound) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) {
+			quit = 1;
+			break;
+		}
 
 		// NOTE: off by one because of the initial NONE value
 		for (int id=0; id<=LOCAL_BUTTON_COUNT; id++) {

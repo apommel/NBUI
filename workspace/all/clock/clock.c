@@ -290,6 +290,7 @@ int main(int argc, char* argv[]) {
 	while (!quit) {
 		GFX_startFrame();
 		PAD_poll();
+		if (PAD_shouldQuit()) break;
 
 		if (PAD_justRepeated(BTN_L1) || PAD_justRepeated(BTN_L2)) {
 			adjust_field(cursor, -1);

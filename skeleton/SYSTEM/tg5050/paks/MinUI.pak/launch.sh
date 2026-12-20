@@ -193,7 +193,10 @@ while [ -f $EXEC_PATH ]; do
 		CMD=`cat $NEXT_PATH`
 		parse_hook_cmd "$CMD"
 		"$SYSTEM_PATH/bin/run_hooks.sh" pre-launch.d
+		NEXTUI_LAUNCHED=1
+		export NEXTUI_LAUNCHED
 		eval $CMD
+		unset NEXTUI_LAUNCHED
 		"$SYSTEM_PATH/bin/run_hooks.sh" post-launch.d
 		rm -f $NEXT_PATH
 		# reset to performance when exiting, UI will reset to auto if needed

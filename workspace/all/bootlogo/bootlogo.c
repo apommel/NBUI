@@ -148,6 +148,7 @@ int main(int argc, char *argv[])
     {
         GFX_startFrame();
         PAD_poll();
+        if (PAD_shouldQuit()) break;
 
         // This might be too harsh, but ignore all combos with MENU (most likely a shortcut for someone else)
         if (PAD_justPressed(BTN_MENU))

@@ -10,39 +10,39 @@
 // Dark keeps the same brutalist hierarchy with deep accent cards and warm
 // off-white ink, so selected rows, headers and badges stay readable.
 static const uint32_t neo_light_palette[NEO_COUNT] = {
-	[NEO_BG]       = 0xf2ebddff,
-	[NEO_PAPER]    = 0xfff9eeff,
-	[NEO_INK]      = 0x141414ff,
-	[NEO_INK_SOFT] = 0x2b2b2bff,
-	[NEO_YELLOW]   = 0xffc93cff,
-	[NEO_ORANGE]   = 0xff7a1aff,
-	[NEO_RED]      = 0xff4b4bff,
-	[NEO_BLUE]     = 0x4d6bffff,
-	[NEO_GREEN]    = 0x36d07aff,
-	[NEO_LILAC]    = 0xc9a8ffff,
-	[NEO_CYAN]     = 0x4de0d0ff,
-	[NEO_MUTED]    = 0xd8cfc0ff,
+	[NEO_BG]       = 0xf4eddeff,
+	[NEO_PAPER]    = 0xfffbf1ff,
+	[NEO_INK]      = 0x13110eff,
+	[NEO_INK_SOFT] = 0x5a5247ff,
+	[NEO_YELLOW]   = 0xffd138ff,
+	[NEO_ORANGE]   = 0xff5c2bff,
+	[NEO_RED]      = 0xff3d36ff,
+	[NEO_BLUE]     = 0x476bffff,
+	[NEO_GREEN]    = 0xa6f061ff,
+	[NEO_LILAC]    = 0xff8cb8ff,
+	[NEO_CYAN]     = 0x26ccdbff,
+	[NEO_MUTED]    = 0xd5cec1ff,
 	[NEO_WHITE]    = 0xffffffff,
 	[NEO_BLACK]    = 0x000000ff,
-	[NEO_ACCENT_INK] = 0x141414ff,
+	[NEO_ACCENT_INK] = 0x13110eff,
 };
 
 static const uint32_t neo_dark_palette[NEO_COUNT] = {
-	[NEO_BG]       = 0x181a21ff,
-	[NEO_PAPER]    = 0x232630ff,
-	[NEO_INK]      = 0xeceef2ff,
-	[NEO_INK_SOFT] = 0xa9aeb8ff,
-	[NEO_YELLOW]   = 0xf2d05aff,
-	[NEO_ORANGE]   = 0xf08a4bff,
-	[NEO_RED]      = 0xff5c5cff,
-	[NEO_BLUE]     = 0x6e8bffff,
-	[NEO_GREEN]    = 0xa8e06aff,
-	[NEO_LILAC]    = 0xc3a6ffff,
-	[NEO_CYAN]     = 0x67e0d0ff,
-	[NEO_MUTED]    = 0x454a57ff,
+	[NEO_BG]       = 0x161b23ff,
+	[NEO_PAPER]    = 0x202430ff,
+	[NEO_INK]      = 0xedede9ff,
+	[NEO_INK_SOFT] = 0x9da3b0ff,
+	[NEO_YELLOW]   = 0xf1cc63ff,
+	[NEO_ORANGE]   = 0xf29d52ff,
+	[NEO_RED]      = 0xef6e50ff,
+	[NEO_BLUE]     = 0x7c9fd6ff,
+	[NEO_GREEN]    = 0xa3c47aff,
+	[NEO_LILAC]    = 0xc98ba6ff,
+	[NEO_CYAN]     = 0x4fb3a7ff,
+	[NEO_MUTED]    = 0x34383fff,
 	[NEO_WHITE]    = 0xffffffff,
 	[NEO_BLACK]    = 0x000000ff,
-	[NEO_ACCENT_INK] = 0x15161aff,
+	[NEO_ACCENT_INK] = 0x13110eff,
 };
 
 static uint32_t neo_accent_ink(void) {
@@ -660,6 +660,55 @@ void NEO_message(SDL_Surface* dst, const char* msg, SDL_Rect area) {
 	NEO_text(dst, font.neoBold, fitted, card.x, card.y + (card.h - TTF_FontHeight(font.neoBold)) / 2, card.w, neo_ink(), 0);
 }
 
+void NEO_power_screen(SDL_Surface* dst, const char* msg) {
+	if (!dst) return;
+	NEO_fill(dst, (SDL_Rect){0, 0, dst->w, dst->h}, NEO_color(NEO_BG));
+
+	SDL_Surface* logo = IMG_Load(RES_PATH "/logo.png");
+	if (logo) {
+		int logo_h = dst->h / 5;
+		int logo_w = logo->h > 0 ? logo->w * logo_h / logo->h : 0;
+		int max_w = dst->w * 8 / 10;
+		if (logo_w > max_w && logo_w > 0) {
+			logo_w = max_w;
+			logo_h = logo->h * logo_w / logo->w;
+		}
+		if (logo_w > 0 && logo_h > 0) {
+			SDL_Rect r = {(dst->w - logo_w) / 2, (dst->h - logo_h) / 2, logo_w, logo_h};
+			SDL_BlitScaled(logo, NULL, dst, &r);
+		}
+		SDL_FreeSurface(logo);
+	}
+
+	if (!msg || !*msg || !font.neoBold) return;
+	char copy[512];
+	snprintf(copy, sizeof(copy), "%s", msg);
+	char* lines[8];
+	int line_count = 0;
+	char* p = copy;
+	while (line_count < 8) {
+		lines[line_count++] = p;
+		char* nl = strchr(p, '\n');
+		if (!nl) break;
+		*nl = '\0';
+		p = nl + 1;
+	}
+
+	int line_h = TTF_FontHeight(font.neoBold);
+	int line_gap = MAX(1, SCALE1(1));
+	int block_h = line_count * line_h + (line_count - 1) * line_gap;
+	int y = dst->h * 82 / 100 - block_h / 2;
+	if (y < 0) y = 0;
+	int max_w = dst->w - SCALE1(40);
+	if (max_w < 1) max_w = 1;
+	for (int i = 0; i < line_count; i++) {
+		char fitted[256];
+		NEO_fit_text(font.neoBold, lines[i], fitted, sizeof(fitted), max_w);
+		NEO_text(dst, font.neoBold, fitted, 0, y, dst->w, NEO_color(NEO_INK), 0);
+		y += line_h + line_gap;
+	}
+}
+
 void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card) {
 	if (!dst || !card) return;
 	int border = NEO_border_width();
@@ -875,6 +924,46 @@ int NEO_wrap_text(TTF_Font* font, const char* in, char* out, size_t out_size, in
 	return lines;
 }
 
+int NEO_wrap_text_block(TTF_Font* font, const char* in, char* out, size_t out_size, int max_w) {
+	if (!out || out_size == 0) return 0;
+	out[0] = '\0';
+	if (!font || !in || !*in) return 0;
+	size_t olen = 0;
+	int lines = 0;
+	int have_line = 0;
+	int overflow = 0;
+	const char* p = in;
+	for (;;) {
+		const char* nl = strchr(p, '\n');
+		size_t len = nl ? (size_t)(nl - p) : strlen(p);
+		if (len > 0 && p[len - 1] == '\r') len--;
+		char paragraph[4096];
+		if (len > sizeof(paragraph) - 1) len = sizeof(paragraph) - 1;
+		memcpy(paragraph, p, len);
+		paragraph[len] = '\0';
+		if (len == 0) {
+			if (overflow) break;
+			if (have_line) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+			have_line = 1;
+			lines++;
+		}
+		else {
+			char wrapped[4200];
+			int count = NEO_wrap_text(font, paragraph, wrapped, sizeof(wrapped), max_w);
+			if (count > 0) {
+				if (overflow) break;
+				if (have_line) neo_append_slice(out, out_size, &olen, "\n", 1, &overflow);
+				neo_append_slice(out, out_size, &olen, wrapped, strlen(wrapped), &overflow);
+				have_line = 1;
+				lines += count;
+			}
+		}
+		if (!nl) break;
+		p = nl + 1;
+	}
+	return lines;
+}
+
 int NEO_wrapped_text_height(TTF_Font* font, const char* wrapped, int line_gap) {
 	if (!font || !wrapped || !*wrapped) return 0;
 	int lines = 1;
@@ -935,6 +1024,76 @@ void NEO_list_row(SDL_Surface* dst, SDL_Rect row, const char* text,
 		int my = row.y + (row.h - TTF_FontHeight(font.label)) / 2;
 		NEO_text(dst, font.label, meta, row.x + row.w - pad - meta_w, my,
 			meta_w, meta_color, 1);
+	}
+}
+
+void NEO_thumb_row(SDL_Surface* dst, SDL_Rect row, SDL_Surface* thumb,
+		const char* title, const char* meta, const char* caption, int state) {
+	if (!dst || !title) return;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	uint32_t text_color = state == NEO_ROW_SELECTED ?
+		NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK);
+	uint32_t sub_color = state == NEO_ROW_SELECTED ?
+		NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK_SOFT);
+	TTF_Font* title_font = state == NEO_ROW_SELECTED ? font.neoBold : font.neo;
+	if (state == NEO_ROW_SELECTED) {
+		NEO_card(dst, row, NEO_color(NEO_ROLE_SELECT), border, shadow);
+	}
+	else if (state == NEO_ROW_INACTIVE) {
+		NEO_card_flat(dst, row, NEO_color(NEO_ROLE_SURFACE), border);
+	}
+
+	int pad = SCALE1(4);
+	int gap = SCALE1(4);
+	int thumb_size = row.h - pad * 2;
+	if (thumb_size < SCALE1(8)) thumb_size = row.h;
+	SDL_Rect thumb_rect = {
+		row.x + pad,
+		row.y + (row.h - thumb_size) / 2,
+		thumb_size,
+		thumb_size
+	};
+	if (thumb) {
+		if (thumb->w == thumb_size && thumb->h == thumb_size)
+			SDL_BlitSurface(thumb, NULL, dst, &thumb_rect);
+		else
+			SDL_BlitScaled(thumb, NULL, dst, &thumb_rect);
+	}
+	else {
+		int radius = MIN(SCALE1(4), thumb_size / 2);
+		NEO_round_card_flat(dst, thumb_rect, NEO_color(NEO_PAPER), border, radius);
+		SDL_Rect icon;
+		GFX_assetRect(ASSET_GAMEPAD, &icon);
+		int ix = thumb_rect.x + (thumb_rect.w - icon.w) / 2;
+		int iy = thumb_rect.y + (thumb_rect.h - icon.h) / 2;
+		GFX_blitAssetColor(ASSET_GAMEPAD, NULL, dst, &(SDL_Rect){ix, iy}, NEO_color(NEO_INK));
+	}
+
+	int text_x = thumb_rect.x + thumb_rect.w + gap;
+	int right = row.x + row.w - pad;
+	int meta_w = (meta && *meta) ? NEO_text_width(font.neoBold, meta) : 0;
+	int meta_gap = meta_w ? gap : 0;
+	int text_w = right - text_x - meta_w - meta_gap;
+	if (text_w < 1) text_w = 1;
+	int title_h = TTF_FontHeight(title_font);
+	int caption_h = (caption && *caption) ? TTF_FontHeight(font.label) : 0;
+	int line_gap = caption_h ? SCALE1(1) : 0;
+	int block_h = title_h + line_gap + caption_h;
+	int block_y = row.y + (row.h - block_h) / 2;
+	char fitted[512];
+	NEO_fit_text(title_font, title, fitted, sizeof(fitted), text_w);
+	NEO_text(dst, title_font, fitted, text_x, block_y, text_w, text_color, -1);
+	if (caption_h > 0) {
+		NEO_fit_text(font.label, caption, fitted, sizeof(fitted), text_w);
+		NEO_text(dst, font.label, fitted, text_x, block_y + title_h + line_gap,
+			text_w, sub_color, -1);
+	}
+	if (meta_w > 0) {
+		int meta_h = TTF_FontHeight(font.neoBold);
+		int meta_x = right - meta_w;
+		int meta_y = row.y + (row.h - meta_h) / 2;
+		NEO_text(dst, font.neoBold, meta, meta_x, meta_y, meta_w, text_color, 1);
 	}
 }
 
@@ -999,4 +1158,72 @@ void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float pr
 	else {
 		SDL_BlitScaled(card, NULL, dst, &scaled);
 	}
+}
+
+SDL_Surface* NEO_toast_create(const char* text, int max_width) {
+	if (!text) text = "";
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	int pad = SCALE1(8);
+	TTF_Font* text_font = font.neoBold;
+	int text_w = NEO_text_width(text_font, text);
+	int max_text_w = max_width - SCALE1(PADDING) * 2 - shadow - pad * 2;
+	if (max_text_w < SCALE1(40)) max_text_w = SCALE1(40);
+	if (text_w > max_text_w) text_w = max_text_w;
+	int card_w = text_w + pad * 2;
+	int card_h = NEO_ROW_H;
+	int surf_w = card_w + shadow;
+	int surf_h = card_h + shadow;
+	SDL_Surface* toast = SDL_CreateRGBSurfaceWithFormat(0, surf_w, surf_h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!toast) return NULL;
+	SDL_FillRect(toast, NULL, SDL_MapRGBA(toast->format, 0, 0, 0, 0));
+	SDL_SetSurfaceBlendMode(toast, SDL_BLENDMODE_BLEND);
+	NEO_card(toast, (SDL_Rect){0, 0, card_w, card_h},
+		NEO_color(NEO_ROLE_SELECT), border, shadow);
+	char fitted[128];
+	NEO_fit_text(text_font, text, fitted, sizeof(fitted), text_w);
+	int ty = (card_h - TTF_FontHeight(text_font)) / 2;
+	NEO_text(toast, text_font, fitted, pad, ty, text_w,
+		NEO_color(NEO_ACCENT_INK), 0);
+	return toast;
+}
+
+SDL_Rect NEO_toast_rect(SDL_Surface* dst, SDL_Surface* toast) {
+	if (!dst || !toast) return (SDL_Rect){0};
+	int shadow = NEO_shadow_offset();
+	int card_w = toast->w - shadow;
+	int card_h = toast->h - shadow;
+	int card_x = (dst->w - card_w) / 2;
+	int card_y = (dst->h * 2) / 3 + (dst->h / 3 - card_h) / 2;
+	return (SDL_Rect){card_x, card_y, toast->w, toast->h};
+}
+
+void NEO_toast_draw(SDL_Surface* dst, SDL_Surface* base, SDL_Surface* toast,
+		SDL_Rect target, float progress) {
+	if (!dst || !toast) return;
+	if (base) SDL_BlitSurface(base, NULL, dst, NULL);
+	if (progress < 0.0f) progress = 0.0f;
+	if (progress > 1.0f) progress = 1.0f;
+	float e = NEO_spring_ease(progress);
+	int slide = dst->h - target.y;
+	int y = target.y + (int)((1.0f - e) * slide);
+	SDL_Rect dst_rect = {target.x, y, toast->w, toast->h};
+	SDL_BlitSurface(toast, NULL, dst, &dst_rect);
+}
+
+void NEO_scrollbar(SDL_Surface* dst, SDL_Rect track, int offset, int view, int total) {
+	if (!dst || track.w <= 0 || track.h <= 0 || view <= 0 || total <= view) return;
+	if (offset < 0) offset = 0;
+	if (offset > total - view) offset = total - view;
+	int radius = MAX(1, SCALE1(1));
+	NEO_round_fill(dst, track, radius, NEO_color(NEO_BG));
+	int thumb_h = track.h * view / total;
+	int min_h = SCALE1(6);
+	if (thumb_h < min_h) thumb_h = min_h;
+	if (thumb_h > track.h) thumb_h = track.h;
+	int max_offset = total - view;
+	int thumb_y = track.y + (max_offset > 0 ? (track.h - thumb_h) * offset / max_offset : 0);
+	NEO_round_fill(dst, (SDL_Rect){ track.x, thumb_y, track.w, thumb_h },
+		radius, NEO_color(NEO_INK_SOFT));
 }

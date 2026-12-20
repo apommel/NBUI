@@ -10,6 +10,11 @@
 
 NextUISettings settings = {0};
 
+// Set while CFG_init is reading the settings file. Most setters call CFG_sync,
+// so without this guard loading would truncate and rewrite the very file being
+// parsed, losing settings (such as dark mode) that appear later in the file.
+static bool settingsLoading = false;
+
 // deprecated
 uint32_t THEME_COLOR1_255;
 uint32_t THEME_COLOR2_255;
@@ -150,6 +155,7 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb)
 
     char settingsPath[MAX_PATH];
     sprintf(settingsPath, "%s/minuisettings.txt", SHARED_USERDATA_PATH);
+    settingsLoading = true;
     FILE *file = fopen(settingsPath, "r");
     if (file == NULL)
     {
@@ -534,6 +540,7 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb)
         }
         fclose(file);
     }
+    settingsLoading = false;
 
     // One-time visual migration: cards made before the Neo redesign shipped
     // with the old white/pink/black defaults. If the user never customised
@@ -1668,6 +1675,8 @@ void CFG_get(const char *key, char *value)
 
 void CFG_sync(void)
 {
+    if (settingsLoading) return;
+
     // write to file
     char settingsPath[MAX_PATH];
     const char *shared_userdata = getenv("SHARED_USERDATA_PATH");

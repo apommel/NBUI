@@ -6,10 +6,10 @@
  *   2. Logo + progress bar + text
  *   3. Daemon mode for runtime updates via FIFO
  *
- * Usage:
- *   show2.elf --mode=simple --image=<path> [--bgcolor=0x000000]
- *   show2.elf --mode=progress --image=<path> [--bgcolor=0x000000] [--fontcolor=0xFFFFFF] [--text="message"] [--progress=0]
- *   show2.elf --mode=daemon --image=<path> [--bgcolor=0x000000] [--fontcolor=0xFFFFFF] [--text="message"]
+ * Usage (defaults are the always-dark Neo palette):
+ *   show2.elf --mode=simple --image=<path> [--bgcolor=0x161B23]
+ *   show2.elf --mode=progress --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9] [--text="message"] [--progress=0]
+ *   show2.elf --mode=daemon --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9] [--text="message"]
  * 
  * Daemon mode FIFO commands (/tmp/show2.fifo):
  *   TEXT:message
@@ -33,16 +33,17 @@
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_ttf.h>
 
-#include "embedded_font_rounded.h"
+#include "embedded_font_neo_bold.h"
 
 constexpr const char* FIFO_PATH = "/tmp/show2.fifo";
 constexpr int MAX_TEXT_LEN = 256;
-constexpr int PROGRESS_BAR_HEIGHT = 10;
 constexpr int PROGRESS_BAR_WIDTH = 400;
-constexpr int TEXT_PADDING = 20;
-constexpr int LOGO_TEXT_PADDING = 40;
-constexpr int FONT_SIZE = 24;
 constexpr int FPS = 60;
+
+// Dark-mode Neo palette used by the always-dark boot/install screens.
+constexpr uint32_t NEO_DARK_BG = 0x161B23;
+constexpr uint32_t NEO_DARK_INK = 0xEDEDE9;
+constexpr uint32_t NEO_DARK_YELLOW = 0xF1CC63;
 
 enum class DisplayMode {
     Simple,
@@ -53,8 +54,8 @@ enum class DisplayMode {
 struct Config {
     DisplayMode mode = DisplayMode::Simple;
     std::string image_path;
-    uint32_t bg_color_rgb = 0x000000;
-    uint32_t font_color_rgb = 0xFFFFFF;
+    uint32_t bg_color_rgb = NEO_DARK_BG;
+    uint32_t font_color_rgb = NEO_DARK_INK;
     std::string text;
     int progress = 0;
     int text_y_pct = 80;      // Text Y position as percentage of screen height
@@ -78,8 +79,8 @@ private:
     int current_progress = 0;
     int current_text_y_pct = 80;
     int current_progress_y_pct = 90;
-    float indeterminate_pos = 0.0f;  // Position for indeterminate animation (0.0 to 1.0)
     bool indeterminate_forward = true;
+    uint32_t indeterminate_leg_start = 0;
     uint32_t start_time = 0;  // SDL ticks when app started
     bool running = true;
     pthread_mutex_t mutex;
@@ -169,8 +170,7 @@ public:
         if (TTF_Init() < 0) {
             std::cerr << "TTF_Init failed: " << TTF_GetError() << std::endl;
         } else {
-            SDL_RWops* rw = SDL_RWFromConstMem(RoundedMplus1c_Bold_reduced_ttf,
-                                                RoundedMplus1c_Bold_reduced_ttf_len);
+            SDL_RWops* rw = SDL_RWFromConstMem(NeoBold_ttf, NeoBold_ttf_len);
             if (rw) {
                 font = TTF_OpenFontRW(rw, 1, config.font_size);
                 if (!font) {
@@ -359,13 +359,24 @@ private:
             SDL_Surface* text_surface = TTF_RenderUTF8_Blended(font, current_text.c_str(), font_color);
             if (text_surface) {
                 int text_y = (screen->h * current_text_y_pct) / 100;
+                int max_w = screen->w - 40;
+                if (max_w < 1) max_w = 1;
+                int dst_w = text_surface->w;
+                int dst_h = text_surface->h;
+                if (dst_w > max_w) {
+                    dst_h = dst_h * max_w / dst_w;
+                    dst_w = max_w;
+                }
                 SDL_Rect text_dst = {
-                    (screen->w - text_surface->w) / 2,
+                    (screen->w - dst_w) / 2,
                     text_y,
-                    text_surface->w,
-                    text_surface->h
+                    dst_w,
+                    dst_h
                 };
-                SDL_BlitSurface(text_surface, nullptr, screen, &text_dst);
+                if (dst_w == text_surface->w && dst_h == text_surface->h)
+                    SDL_BlitSurface(text_surface, nullptr, screen, &text_dst);
+                else
+                    SDL_BlitScaled(text_surface, nullptr, screen, &text_dst);
                 SDL_FreeSurface(text_surface);
             }
         }
@@ -379,96 +390,104 @@ private:
         drawProgressBar(progress_y);
     }
 
-    void drawFilledCircle(int cx, int cy, int radius, uint32_t color) {
-        for (int y = -radius; y <= radius; y++) {
-            for (int x = -radius; x <= radius; x++) {
-                if (x * x + y * y <= radius * radius) {
-                    int px = cx + x;
-                    int py = cy + y;
-                    if (px >= 0 && px < screen->w && py >= 0 && py < screen->h) {
-                        uint32_t* pixel = (uint32_t*)((uint8_t*)screen->pixels + py * screen->pitch + px * screen->format->BytesPerPixel);
-                        *pixel = color;
-                    }
-                }
-            }
-        }
+    static int cornerInset(int row, int radius) {
+        if (row >= radius) return 0;
+        float dy = (float)(radius - row) - 0.5f;
+        float dx = std::sqrt((float)(radius * radius) - dy * dy);
+        int inset = radius - (int)(dx + 0.5f);
+        return inset < 0 ? 0 : inset;
     }
 
-    void drawRoundedRect(int x, int y, int w, int h, int radius, uint32_t color) {
-        // Draw four corner circles
-        drawFilledCircle(x + radius, y + radius, radius, color);
-        drawFilledCircle(x + w - radius - 1, y + radius, radius, color);
-        drawFilledCircle(x + radius, y + h - radius - 1, radius, color);
-        drawFilledCircle(x + w - radius - 1, y + h - radius - 1, radius, color);
-        
-        // Fill rectangles between corners
-        SDL_Rect rects[3] = {
-            {x + radius, y, w - 2 * radius, h},           // Center vertical strip
-            {x, y + radius, radius, h - 2 * radius},      // Left strip
-            {x + w - radius, y + radius, radius, h - 2 * radius}  // Right strip
-        };
-        for (const auto& rect : rects) {
-            SDL_FillRect(screen, &rect, color);
+    void fillRoundRect(int x, int y, int w, int h, int radius, uint32_t color) {
+        if (w <= 0 || h <= 0) return;
+        int max_radius = (w < h ? w : h) / 2;
+        if (radius > max_radius) radius = max_radius;
+        if (radius <= 0) {
+            SDL_Rect r = {x, y, w, h};
+            SDL_FillRect(screen, &r, color);
+            return;
+        }
+        SDL_Rect middle = {x, y + radius, w, h - radius * 2};
+        SDL_FillRect(screen, &middle, color);
+        for (int i = 0; i < radius; i++) {
+            int inset = cornerInset(i, radius);
+            SDL_Rect top = {x + inset, y + i, w - inset * 2, 1};
+            SDL_Rect bottom = {x + inset, y + h - 1 - i, w - inset * 2, 1};
+            SDL_FillRect(screen, &top, color);
+            SDL_FillRect(screen, &bottom, color);
         }
     }
 
     void drawProgressBar(int y) {
         int progress = current_progress;
-        int x = (screen->w - PROGRESS_BAR_WIDTH) / 2;
-        int radius = PROGRESS_BAR_HEIGHT / 2;
+        int ui_scale = (screen->w >= 1024 && screen->h >= 768) ? 3 : 2;
+        int border = 3;
+        int shadow = 2 * ui_scale;
+        if (shadow < 5) shadow = 5;
+        int radius = 4 * ui_scale;
+        int bar_w = PROGRESS_BAR_WIDTH;
+        int bar_h = 10 * ui_scale;
+        int x = (screen->w - bar_w) / 2;
+        if (y + bar_h + shadow > screen->h) y = screen->h - bar_h - shadow;
 
-        // Background with rounded corners
-        uint32_t bg_color = SDL_MapRGB(screen->format, 40, 40, 40);
-        drawRoundedRect(x, y, PROGRESS_BAR_WIDTH, PROGRESS_BAR_HEIGHT, radius, bg_color);
+        uint32_t shadow_color = SDL_MapRGB(screen->format, 0x00, 0x00, 0x00);
+        uint32_t border_color = SDL_MapRGB(screen->format, 0xED, 0xED, 0xE9);
+        uint32_t track_color = SDL_MapRGB(screen->format, 0x16, 0x1B, 0x23);
+        uint32_t fill_color = SDL_MapRGB(screen->format,
+                                         (NEO_DARK_YELLOW >> 16) & 0xFF,
+                                         (NEO_DARK_YELLOW >> 8) & 0xFF,
+                                         NEO_DARK_YELLOW & 0xFF);
 
-        uint32_t fill_color = SDL_MapRGB(screen->format, font_color.r, font_color.g, font_color.b);
-        
+        // Match NEO_progress: rounded track card with ink border, offset hard
+        // shadow, and an inset yellow fill.
+        fillRoundRect(x + shadow, y + shadow, bar_w, bar_h, radius, shadow_color);
+        fillRoundRect(x, y, bar_w, bar_h, radius, border_color);
+        int inner_radius = radius - border;
+        if (inner_radius < 0) inner_radius = 0;
+        fillRoundRect(x + border, y + border, bar_w - border * 2, bar_h - border * 2,
+                      inner_radius, track_color);
+
+        int inset = border + 2 * ui_scale;
+        int content_x = x + inset;
+        int content_y = y + inset;
+        int content_w = bar_w - inset * 2;
+        int content_h = bar_h - inset * 2;
+        if (content_w <= 0 || content_h <= 0) return;
+        int content_radius = 2 * ui_scale;
+        if (content_radius > content_h / 2) content_radius = content_h / 2;
+
         // Indeterminate progress animation (progress == -1)
         if (progress == -1) {
-            // Update animation position
-            const float speed = 0.02f;  // Speed of animation
-            const float segment_width = 0.3f;  // Width of moving segment (30% of bar)
-            
-            if (indeterminate_forward) {
-                indeterminate_pos += speed;
-                if (indeterminate_pos >= 1.0f) {
-                    indeterminate_pos = 1.0f;
-                    indeterminate_forward = false;
-                }
-            } else {
-                indeterminate_pos -= speed;
-                if (indeterminate_pos <= 0.0f) {
-                    indeterminate_pos = 0.0f;
-                    indeterminate_forward = true;
-                }
+            // Ease-out sweeps: each pass starts fast and slows into the edge.
+            const uint32_t sweep_ms = 425;
+            const float segment_width = 0.3f;
+            uint32_t now = SDL_GetTicks();
+            if (indeterminate_leg_start == 0) indeterminate_leg_start = now;
+            while (now - indeterminate_leg_start >= sweep_ms) {
+                indeterminate_leg_start += sweep_ms;
+                indeterminate_forward = !indeterminate_forward;
             }
-            
-            // Calculate segment position
-            int segment_pixel_width = (int)(PROGRESS_BAR_WIDTH * segment_width);
-            int max_offset = PROGRESS_BAR_WIDTH - segment_pixel_width;
-            int segment_x = x + (int)(max_offset * indeterminate_pos);
-            
-            // Draw the animated segment
-            if (segment_pixel_width > PROGRESS_BAR_HEIGHT) {
-                drawRoundedRect(segment_x, y, segment_pixel_width, PROGRESS_BAR_HEIGHT, radius, fill_color);
-            } else {
-                int circle_radius = PROGRESS_BAR_HEIGHT / 2;
-                drawFilledCircle(segment_x + circle_radius, y + circle_radius, circle_radius, fill_color);
-            }
+            float t = (float)(now - indeterminate_leg_start) / (float)sweep_ms;
+            float inv = 1.0f - t;
+            float eased = 1.0f - inv * inv * inv; // ease-out cubic
+            float pos = indeterminate_forward ? eased : 1.0f - eased;
+            int segment_pixel_width = (int)(content_w * segment_width);
+            if (segment_pixel_width < content_radius * 2)
+                segment_pixel_width = content_radius * 2;
+            if (segment_pixel_width > content_w)
+                segment_pixel_width = content_w;
+            int max_offset = content_w - segment_pixel_width;
+            int segment_x = content_x + (int)(max_offset * pos);
+            fillRoundRect(segment_x, content_y, segment_pixel_width, content_h,
+                          content_radius, fill_color);
         }
-        // Normal progress bar (0-100)
         else {
             if (progress < 0) progress = 0;
             if (progress > 100) progress = 100;
-            
             if (progress > 0) {
-                int fill_width = (PROGRESS_BAR_WIDTH * progress) / 100;
-                if (fill_width > PROGRESS_BAR_HEIGHT) {
-                    drawRoundedRect(x, y, fill_width, PROGRESS_BAR_HEIGHT, radius, fill_color);
-                } else {
-                    int circle_radius = PROGRESS_BAR_HEIGHT / 2;
-                    drawFilledCircle(x + circle_radius, y + circle_radius, circle_radius, fill_color);
-                }
+                int fill_width = content_w * progress / 100;
+                fillRoundRect(content_x, content_y, fill_width, content_h,
+                              content_radius, fill_color);
             }
         }
     }
@@ -531,13 +550,13 @@ std::map<std::string, std::string> parseArguments(int argc, char* argv[]) {
 
 void printUsage() {
     std::cout << "Usage:\n";
-    std::cout << "  Simple mode:   show2.elf --mode=simple --image=<path> [--bgcolor=0x000000] [--fontcolor=0xFFFFFF]\n";
+    std::cout << "  Simple mode:   show2.elf --mode=simple --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9]\n";
     std::cout << "                 [--text=\"message\"] [--texty=80] [--progressy=90]\n";
     std::cout << "                 [--logoheight=N] [--fontsize=24] [--timeout=N]\n";
-    std::cout << "  Progress mode: show2.elf --mode=progress --image=<path> [--bgcolor=0x000000] [--fontcolor=0xFFFFFF]\n";
+    std::cout << "  Progress mode: show2.elf --mode=progress --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9]\n";
     std::cout << "                 [--text=\"message\"] [--progress=0] [--texty=80] [--progressy=90]\n";
     std::cout << "                 [--logoheight=N] [--fontsize=24] [--timeout=N]\n";
-    std::cout << "  Daemon mode:   show2.elf --mode=daemon --image=<path> [--bgcolor=0x000000] [--fontcolor=0xFFFFFF]\n";
+    std::cout << "  Daemon mode:   show2.elf --mode=daemon --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9]\n";
     std::cout << "                 [--text=\"message\"] [--texty=80] [--progressy=90] [--logoheight=N] [--fontsize=24]\n";
     std::cout << "\n";
     std::cout << "Position parameters (texty, progressy) are percentages of screen height (0-100)\n";
