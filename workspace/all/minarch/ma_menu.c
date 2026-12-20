@@ -2127,8 +2127,10 @@ void Menu_loop(void) {
 	int preserve_return = quit && getenv("NEXTUI_LAUNCHED") &&
 		CFG_getMenuTransitions() != TRANSITION_OFF;
 	if (preserve_return && screen) {
-		if (PLAT_saveFrameFile("/tmp/nextui_return.raw", screen))
-			GFX_markQuitFrameSaved();
+		if (!GFX_showExitToastSurface(screen)) {
+			if (PLAT_saveFrameFile("/tmp/nextui_return.raw", screen))
+				GFX_markQuitFrameSaved();
+		}
 	}
 	else {
 		GFX_clearAll();

@@ -3044,40 +3044,6 @@ static int Neo_transition_screen_changed(int screen_id) {
 ///////////////////////////////////////
 // Launch transition
 
-static SDL_Surface* Neo_launch_make_toast(SDL_Rect* out_target) {
-	int border = Neo_border();
-	int shadow = Neo_shadow();
-	int pad = SCALE1(8);
-	TTF_Font* text_font = font.neoBold;
-	const char* text = "BOOTING...";
-	int text_w = NEO_text_width(text_font, text);
-	int max_text_w = screen->w - SCALE1(PADDING) * 2 - shadow - pad * 2;
-	if (max_text_w < SCALE1(40)) max_text_w = SCALE1(40);
-	if (text_w > max_text_w) text_w = max_text_w;
-	int card_w = text_w + pad * 2;
-	int card_h = NEO_ROW_H;
-	int surf_w = card_w + shadow;
-	int surf_h = card_h + shadow;
-	SDL_Surface* toast = SDL_CreateRGBSurfaceWithFormat(0, surf_w, surf_h,
-		32, SDL_PIXELFORMAT_ARGB8888);
-	if (!toast) return NULL;
-	SDL_FillRect(toast, NULL, SDL_MapRGBA(toast->format, 0, 0, 0, 0));
-	SDL_SetSurfaceBlendMode(toast, SDL_BLENDMODE_BLEND);
-	NEO_card(toast, (SDL_Rect){0, 0, card_w, card_h},
-		NEO_color(NEO_ROLE_SELECT), border, shadow);
-	char fitted[128];
-	NEO_fit_text(text_font, text, fitted, sizeof(fitted), text_w);
-	int ty = (card_h - TTF_FontHeight(text_font)) / 2;
-	NEO_text(toast, text_font, fitted, pad, ty, text_w,
-		NEO_color(NEO_ACCENT_INK), 0);
-	if (out_target) {
-		int card_x = (screen->w - card_w) / 2;
-		int card_y = (screen->h * 2) / 3 + (screen->h / 3 - card_h) / 2;
-		*out_target = (SDL_Rect){card_x, card_y, surf_w, surf_h};
-	}
-	return toast;
-}
-
 static void Neo_launch_perform(void) {
 	if (neo_transition_active) Neo_transition_finish_instant();
 
@@ -3109,23 +3075,18 @@ static void Neo_launch_perform(void) {
 	neo_cart_overlay_visible = 0;
 	GFX_clearLayers(LAYER_ALL);
 
-	SDL_Rect target = {0};
-	SDL_Surface* toast = Neo_launch_make_toast(&target);
+	SDL_Surface* toast = NEO_toast_create("BOOTING...", screen->w);
+	SDL_Rect target = toast ? NEO_toast_rect(screen, toast) : (SDL_Rect){0};
 	if (base && toast) {
 		int duration = CFG_getMenuTransitionDuration();
 		if (duration < 1) duration = 1;
-		int slide = screen->h - target.y;
 		Uint32 start = SDL_GetTicks();
 		for (;;) {
 			Uint32 frame_start = SDL_GetTicks();
 			float progress = (float)(frame_start - start) / (float)duration;
 			if (progress < 0.0f) progress = 0.0f;
 			if (progress > 1.0f) progress = 1.0f;
-			float e = NEO_spring_ease(progress);
-			int y = target.y + (int)((1.0f - e) * slide);
-			SDL_BlitSurface(base, NULL, screen, NULL);
-			SDL_Rect dst = {target.x, y, toast->w, toast->h};
-			SDL_BlitSurface(toast, NULL, screen, &dst);
+			NEO_toast_draw(screen, base, toast, target, progress);
 			GFX_flip(screen);
 			if (progress >= 1.0f) break;
 			Uint32 spent = SDL_GetTicks() - frame_start;

@@ -364,6 +364,11 @@ void GFX_quit(void);
 void GFX_quitPreserve(void);
 // Mark that a caller already wrote /tmp/nextui_return.raw before GFX_quit.
 void GFX_markQuitFrameSaved(void);
+// Show the shared EXITING toast over the current frame (or a supplied
+// full-screen frame), animate it in, present it, and save the final frame as
+// /tmp/nextui_return.raw. Returns 1 when the return frame was saved.
+int GFX_showExitToast(void);
+int GFX_showExitToastSurface(SDL_Surface* frame);
 
 enum {
 	VSYNC_OFF = 0,
@@ -768,6 +773,9 @@ scaler_t PLAT_getScaler(GFX_Renderer* renderer);
 void PLAT_blitRenderer(GFX_Renderer* renderer);
 void PLAT_flip(SDL_Surface* screen, int sync);
 int PLAT_captureScreenshot(SDL_Surface* out);
+// Present a full-screen ARGB surface through the renderer (complete, vsynced
+// swap). Used for the saved handoff frame and exit toast animation.
+void PLAT_presentFrame(SDL_Surface* frame);
 // Raw-frame snapshots in /tmp for seamless app launch/return transitions.
 int PLAT_saveFrameFile(const char* path, SDL_Surface* surface);
 int PLAT_saveCurrentFrameFile(const char* path);

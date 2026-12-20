@@ -19,10 +19,12 @@ launcher.
   `NEO_wrap_text_block` / `NEO_text_wrapped` (safe UTF-8 truncation and full
   multi-line wrapping, used by Files and Pak Store), `NEO_list_row` (home-style
   selectable row with normal, yellow selected and flat inactive states, used
-  by Files and Pak Store), `NEO_spring_ease` / `NEO_shake` / `NEO_pop_blit`
-  (main-UI pan spring, 160ms selection bump and overshooting pop-in overlay,
-  used by Files and Pak Store), `NEO_scrollbar` (thin rounded scroll track,
-  used by Pak Store detail/info cards), and `NEO_color_mix`
+  by Files and Pak Store), `NEO_toast_create` / `NEO_toast_rect` /
+  `NEO_toast_draw` (shared `BOOTING...` / `EXITING...` bottom status toast),
+  `NEO_spring_ease` / `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms
+  selection bump and overshooting pop-in overlay, used by Files and Pak Store),
+  `NEO_scrollbar` (thin rounded scroll track, used by Pak Store detail/info
+  cards), and `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
@@ -161,15 +163,18 @@ and graphs stay readable.
   size) reading `BOOTING...`, centred in the lower third above everything. The
   snapshot includes the current page, selection pill and floating 3D cart, and
   stays on screen while the app initialises.
-- On return, the launched app/emulator saves its last frame to
-  `/tmp/nextui_return.raw` before quitting (the shared `GFX_quit` path captures
-  tools automatically; minarch keeps its pause menu visible and saves that
-  menu frame when quitting from it, avoiding any gameplay flash) and the
-  wrapper exports `NEXTUI_LAUNCHED` around the launch command. NextUI then
-  pans its fresh home page in from the left over that saved frame instead of
-  fading through black; if an app cannot save a frame, the saved launch toast
-  frame is used as the fallback. `Menu transitions` controls both directions;
-  with transitions off launches keep the original direct handoff.
+- On return, the launched app/emulator shows the same selected-row toast with
+  `EXITING...` over its current frame before tearing down. The shared `GFX_quit`
+  path does this automatically for tools; minarch does it for the pause menu
+  (keeping the menu frame visible instead of flashing gameplay) and for its
+  other quit paths from the captured GL frame. The settled toast frame is
+  presented and saved to `/tmp/nextui_return.raw`, covering the exit/relaunch
+  pause, and the wrapper exports `NEXTUI_LAUNCHED` around the launch command.
+  NextUI then pans its fresh home page in from the left over that saved frame
+  instead of fading through black; if an app cannot save a frame, the saved
+  launch toast frame is used as the fallback. `Menu transitions` controls both
+  directions; with transitions off launches keep the original direct handoff
+  and no exit toast is shown.
 - On the Linux fbdev EGL targets (tg5040, tg5050 and H700), creating an SDL
   window can make the display driver zero its freshly allocated display
   buffers, which are the panel's live framebuffer pages. While a saved

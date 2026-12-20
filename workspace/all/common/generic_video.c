@@ -633,13 +633,20 @@ static SDL_Surface* loadStartupFrame(int w, int h, int* out_is_launch) {
 	return PLAT_loadFrameFile(path, w, h);
 }
 
-static void presentStartupFrame(SDL_Surface* frame) {
+void PLAT_presentFrame(SDL_Surface* frame) {
 	if (!frame || !vid.renderer || !vid.screen) return;
+	SDL_Surface* src = frame;
+	SDL_Surface* converted = NULL;
+	if (frame->format->format != SDL_PIXELFORMAT_ARGB8888) {
+		converted = SDL_ConvertSurfaceFormat(frame, SDL_PIXELFORMAT_ARGB8888, 0);
+		if (!converted) return;
+		src = converted;
+	}
 	SDL_Texture* tex = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888,
-		SDL_TEXTUREACCESS_STATIC, frame->w, frame->h);
+		SDL_TEXTUREACCESS_STATIC, src->w, src->h);
 	if (tex) {
 		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
-		if (SDL_UpdateTexture(tex, NULL, frame->pixels, frame->pitch) == 0) {
+		if (SDL_UpdateTexture(tex, NULL, src->pixels, src->pitch) == 0) {
 			SDL_SetRenderTarget(vid.renderer, NULL);
 			SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
 			SDL_RenderClear(vid.renderer);
@@ -648,6 +655,7 @@ static void presentStartupFrame(SDL_Surface* frame) {
 		}
 		SDL_DestroyTexture(tex);
 	}
+	if (converted) SDL_FreeSurface(converted);
 }
 
 SDL_Surface* PLAT_initVideo(void) {
@@ -817,7 +825,7 @@ SDL_Surface* PLAT_initVideo(void) {
 	// Present the saved launch/return frame through the renderer so the swap is
 	// a complete, vsynced page flip instead of a tearing front-buffer copy. The
 	// panel kept the outgoing frame visible since the window clear was skipped.
-	if (startup_frame) presentStartupFrame(startup_frame);
+	if (startup_frame) PLAT_presentFrame(startup_frame);
 	if (startup_frame && startup_frame != launch_reveal_surface) {
 		SDL_FreeSurface(startup_frame);
 		startup_frame = NULL;

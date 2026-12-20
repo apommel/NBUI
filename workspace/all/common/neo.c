@@ -1041,6 +1041,58 @@ void NEO_pop_blit(SDL_Surface* dst, SDL_Surface* card, SDL_Rect target, float pr
 	}
 }
 
+SDL_Surface* NEO_toast_create(const char* text, int max_width) {
+	if (!text) text = "";
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	int pad = SCALE1(8);
+	TTF_Font* text_font = font.neoBold;
+	int text_w = NEO_text_width(text_font, text);
+	int max_text_w = max_width - SCALE1(PADDING) * 2 - shadow - pad * 2;
+	if (max_text_w < SCALE1(40)) max_text_w = SCALE1(40);
+	if (text_w > max_text_w) text_w = max_text_w;
+	int card_w = text_w + pad * 2;
+	int card_h = NEO_ROW_H;
+	int surf_w = card_w + shadow;
+	int surf_h = card_h + shadow;
+	SDL_Surface* toast = SDL_CreateRGBSurfaceWithFormat(0, surf_w, surf_h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!toast) return NULL;
+	SDL_FillRect(toast, NULL, SDL_MapRGBA(toast->format, 0, 0, 0, 0));
+	SDL_SetSurfaceBlendMode(toast, SDL_BLENDMODE_BLEND);
+	NEO_card(toast, (SDL_Rect){0, 0, card_w, card_h},
+		NEO_color(NEO_ROLE_SELECT), border, shadow);
+	char fitted[128];
+	NEO_fit_text(text_font, text, fitted, sizeof(fitted), text_w);
+	int ty = (card_h - TTF_FontHeight(text_font)) / 2;
+	NEO_text(toast, text_font, fitted, pad, ty, text_w,
+		NEO_color(NEO_ACCENT_INK), 0);
+	return toast;
+}
+
+SDL_Rect NEO_toast_rect(SDL_Surface* dst, SDL_Surface* toast) {
+	if (!dst || !toast) return (SDL_Rect){0};
+	int shadow = NEO_shadow_offset();
+	int card_w = toast->w - shadow;
+	int card_h = toast->h - shadow;
+	int card_x = (dst->w - card_w) / 2;
+	int card_y = (dst->h * 2) / 3 + (dst->h / 3 - card_h) / 2;
+	return (SDL_Rect){card_x, card_y, toast->w, toast->h};
+}
+
+void NEO_toast_draw(SDL_Surface* dst, SDL_Surface* base, SDL_Surface* toast,
+		SDL_Rect target, float progress) {
+	if (!dst || !toast) return;
+	if (base) SDL_BlitSurface(base, NULL, dst, NULL);
+	if (progress < 0.0f) progress = 0.0f;
+	if (progress > 1.0f) progress = 1.0f;
+	float e = NEO_spring_ease(progress);
+	int slide = dst->h - target.y;
+	int y = target.y + (int)((1.0f - e) * slide);
+	SDL_Rect dst_rect = {target.x, y, toast->w, toast->h};
+	SDL_BlitSurface(toast, NULL, dst, &dst_rect);
+}
+
 void NEO_scrollbar(SDL_Surface* dst, SDL_Rect track, int offset, int view, int total) {
 	if (!dst || track.w <= 0 || track.h <= 0 || view <= 0 || total <= view) return;
 	if (offset < 0) offset = 0;

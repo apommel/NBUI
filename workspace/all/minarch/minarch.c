@@ -362,8 +362,10 @@ int main(int argc , char* argv[]) {
 		SDL_FreeSurface(rawSurface);
 		free(pixels);
 		if (return_to_launcher) {
-			if (converted && PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
-				GFX_markQuitFrameSaved();
+			if (converted && !GFX_showExitToastSurface(converted)) {
+				if (PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
+					GFX_markQuitFrameSaved();
+			}
 		}
 		else {
 			screen = converted;
