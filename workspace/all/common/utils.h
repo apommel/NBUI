@@ -28,6 +28,9 @@ bool pathRelativeTo(char *path_out, const char *dir_from, const char *file_to);
 void getDisplayName(const char* in_name, char* out_name);
 void getEmuName(const char* in_name, char* out_name);
 void getEmuPath(char* emu_name, char* pak_path);
+// Resolve the bundled blank-media placeholder for a ROM path (full SD path or
+// path relative to Roms). Returns 1 and fills out when the asset exists.
+int getEmuPlaceholderPath(const char* rom_path, char* out, size_t out_size);
 
 void normalizeNewline(char* line);
 void trimTrailingNewlines(char* line);

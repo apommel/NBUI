@@ -82,14 +82,23 @@ static SDL_Surface* loadRomImage(const char* image_path) {
 		SDL_FreeSurface(img);
 		return NULL;
 	}
-	SDL_FillRect(dst, NULL, SDL_MapRGBA(dst->format, 0, 0, 0, 0));
+	// Keep the transparent background and center-fit the scan without
+	// clipping it to a rounded frame, matching the main UI's 3D media art.
 	SDL_Rect imgRect = GFX_blitScaled(GFX_SCALE_FIT, img, dst);
-	int radius = SCALE1(4);
-	if (radius > size / 2) radius = size / 2;
-	GFX_ApplyRoundedCorners(dst, &imgRect, radius);
+	(void)imgRect;
 	SDL_SetSurfaceBlendMode(dst, SDL_BLENDMODE_BLEND);
 	SDL_FreeSurface(img);
 	return dst;
+}
+
+static SDL_Surface* loadEntryImage(ROM* rom) {
+	if (!rom) return NULL;
+	char placeholder[MAX_PATH];
+	if (rom->image_path && rom->image_path[0] && access(rom->image_path, F_OK) == 0)
+		return loadRomImage(rom->image_path);
+	if (rom->file_path && getEmuPlaceholderPath(rom->file_path, placeholder, sizeof(placeholder)))
+		return loadRomImage(placeholder);
+	return NULL;
 }
 
 static void preloadRomImages(void) {
@@ -98,8 +107,7 @@ static void preloadRomImages(void) {
 	if (!rom_images) return;
 	for (int i = 0; i < play_activities->count; i++) {
 		PlayActivity* entry = play_activities->play_activity[i];
-		ROM* rom = entry ? entry->rom : NULL;
-		rom_images[i] = rom ? loadRomImage(rom->image_path) : NULL;
+		rom_images[i] = entry ? loadEntryImage(entry->rom) : NULL;
 	}
 }
 

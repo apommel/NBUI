@@ -299,12 +299,15 @@ the old scroll hint chip.
 - Header with the shared `TOOLS / GAME TRACKER` title card and hardware pill.
 - Four `NEO_stat_card` tiles: Playtime (yellow, with `total time` caption),
   Games (lilac), Sessions (cyan) and Avg Play (green, per-session average).
-- The ranked list uses `NEO_thumb_row`: box art from the scraper's
-  `<rom-name>.png` / `.jpg` (falling back to a `support-2D` label and then the
-  gamepad placeholder), game title, per-game total time as the bold right-hand
-  score, and `AVG ... · N PLAYS` as the caption. Artwork is aspect-fit inside
-  the rounded thumbnail slot. The selected row is the yellow Neo card with
-  the shared 160ms bump; a thin `NEO_scrollbar` replaces the old page arrows.
+- The ranked list uses `NEO_thumb_row`: the scraper's `support-2D`
+  cartridge/disc scans (whichever disc file exists first), falling back to the
+  bundled `res/media/<system>.png` blank-media placeholder and then the gamepad
+  placeholder. Artwork keeps its transparent background and is center-fit
+  without rounded-corner clipping, matching the main UI's 3D media art. Game
+  title, per-game total time as the bold right-hand score, and
+  `AVG ... · N PLAYS` as the caption complete each row. The selected row is
+  the yellow Neo card with the shared 160ms bump; a thin `NEO_scrollbar`
+  replaces the old page arrows.
 - An empty database shows the four zeroed cards plus a `No play time yet`
   message card.
 
@@ -338,12 +341,6 @@ near the start or end. Under the list, a paper progress card holds two
 `x of y done` count. The finished screen uses four `NEO_stat_card` tiles
 (Matched, Not Found, Skipped, Errors) and a summary card with the target name
 and overall bar.
-
-The scraper backend downloads both `support-2D` cartridge/disc scans and the
-best-region `box-2D` front cover (`<rom-name>.png`, or `.jpg` when needed) into
-each `.media` folder. Game Tracker prefers that box art and falls back to the
-support label. Metadata schema 2 invalidates schema 1 sidecars once so a normal
-Scraper run picks up the new cover art.
 
 `scraper.elf --events` emits the plan and progress lines consumed by the UI:
 `@@plan`, `@@item`, `@@progress` (including streamed download bytes through

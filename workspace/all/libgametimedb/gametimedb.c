@@ -78,28 +78,23 @@ void get_rom_image_path(char *rom_file, char *out_image_path)
     char rom_folder_path[MAX_PATH];
     folderPath(rom_file, rom_folder_path);
 
-    // Prefer box art downloaded by the scraper (legacy <name>.png, then the
-    // box-2D JPEG fallback), then fall back to existing support-2D labels.
+    // Use the same support-2D cartridge/disc scans as the main UI. Missing
+    // scans fall back to the bundled per-system placeholder artwork.
     static const char *suffixes[] = {
-        "png", "jpg", "jpeg", "support.png",
-        "support-1.png", "support-2.png", "support-3.png",
+        "support.png", "support-1.png", "support-2.png", "support-3.png",
         "support-4.png", "support-5.png", "support-6.png",
         "support-7.png", "support-8.png", "support-9.png",
         NULL
     };
+    out_image_path[0] = '\0';
     char candidate[STR_MAX];
-    int found = 0;
     for (int i = 0; suffixes[i]; i++) {
         snprintf(candidate, sizeof(candidate), ROMS_PATH "/%s/.media/%s.%s",
             rom_folder_path, clean_rom_name, suffixes[i]);
         if (access(candidate, R_OK) == 0) {
             snprintf(out_image_path, STR_MAX - 1, "%s", candidate);
-            found = 1;
             break;
         }
-    }
-    if (!found) {
-        snprintf(out_image_path, STR_MAX - 1, ROMS_PATH "/%s/.media/%s.png", rom_folder_path, clean_rom_name);
     }
     free(clean_rom_name);
 }

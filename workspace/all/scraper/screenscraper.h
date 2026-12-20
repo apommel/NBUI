@@ -47,8 +47,6 @@ typedef struct {
 	char matched_by[16];
 	SC_Media media[SC_MAX_MEDIA];
 	int media_count;
-	SC_Media box_media;    // best regional box-2D front cover
-	int has_box_media;
 } SC_Game;
 
 // Load devid/devpassword/softname plus optional ssid/sspassword.

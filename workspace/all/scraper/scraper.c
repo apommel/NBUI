@@ -448,7 +448,7 @@ static int write_metadata(const char* media_dir, const char* base,
 		const ScrapeContext* context, const char* rom_path, uint64_t rom_size,
 		const char* crc, const char* md5, const char* sha1,
 		const SC_Game* game, const char* const* media_files, int media_count,
-		const char* box_file, const char* status) {
+		const char* status) {
 	char metadata_path[SC_PATH_MAX];
 	snprintf(metadata_path, sizeof(metadata_path), "%s/%s.json", media_dir, base);
 	char temp_path[SC_PATH_MAX];
@@ -461,7 +461,7 @@ static int write_metadata(const char* media_dir, const char* base,
 	const char* filename = baseName(rom_path);
 
 	fputs("{\n", file);
-	json_indent(file, 1); fputs("\"schemaVersion\": 2,\n", file);
+	json_indent(file, 1); fputs("\"schemaVersion\": 1,\n", file);
 	json_indent(file, 1); fputs("\"source\": \"screenscraper\",\n", file);
 	json_indent(file, 1); fputs("\"scrapedAt\": ", file); json_write_string(file, timestamp); fputs(",\n", file);
 	json_indent(file, 1); fputs("\"cacheKey\": ", file);
@@ -517,11 +517,9 @@ static int write_metadata(const char* media_dir, const char* base,
 		json_indent(file, 1); fputs("},\n", file);
 
 		json_indent(file, 1); fputs("\"media\": [", file);
-		int wrote_media = 0;
 		for (int i = 0; i < media_count; i++) {
 			const SC_Media* media = &game->media[i];
-			if (wrote_media) fputc(',', file);
-			wrote_media = 1;
+			if (i) fputc(',', file);
 			fputs("\n", file);
 			json_indent(file, 2); fputs("{ \"type\": \"support-2D\", \"region\": ", file);
 			json_write_string(file, media->region);
@@ -537,26 +535,7 @@ static int write_metadata(const char* media_dir, const char* base,
 			json_write_string(file, media->sha1);
 			fputs(" }", file);
 		}
-		if (game->has_box_media) {
-			const SC_Media* box = &game->box_media;
-			if (wrote_media) fputc(',', file);
-			wrote_media = 1;
-			fputs("\n", file);
-			json_indent(file, 2); fputs("{ \"type\": \"box-2D\", \"region\": ", file);
-			json_write_string(file, box->region);
-			fputs(", \"format\": ", file);
-			json_write_string(file, box->format[0] ? box->format : "png");
-			fputs(", \"file\": ", file);
-			json_write_string(file, box_file ? box_file : "");
-			fputs(", \"crc32\": ", file);
-			json_write_string(file, box->crc32);
-			fputs(", \"md5\": ", file);
-			json_write_string(file, box->md5);
-			fputs(", \"sha1\": ", file);
-			json_write_string(file, box->sha1);
-			fputs(" }", file);
-		}
-		if (wrote_media) {
+		if (media_count) {
 			fputs("\n", file);
 			json_indent(file, 1);
 		}
@@ -588,16 +567,6 @@ static int metadata_is_not_found(const char* path) {
 	return strstr(buffer, "\"status\": \"not_found\"") != NULL;
 }
 
-static int metadata_schema_current(const char* path) {
-	FILE* file = fopen(path, "r");
-	if (!file) return 0;
-	char buffer[4096];
-	size_t read = fread(buffer, 1, sizeof(buffer) - 1, file);
-	fclose(file);
-	buffer[read] = '\0';
-	return strstr(buffer, "\"schemaVersion\": 2") != NULL;
-}
-
 static int has_support_image(const char* media_dir, const char* base) {
 	DIR* dir = opendir(media_dir);
 	if (!dir) return 0;
@@ -616,16 +585,6 @@ static int has_support_image(const char* media_dir, const char* base) {
 	return found;
 }
 
-static int has_box_image(const char* media_dir, const char* base) {
-	static const char* extensions[] = { "png", "jpg", "jpeg", NULL };
-	char path[SC_PATH_MAX];
-	for (int i = 0; extensions[i]; i++) {
-		snprintf(path, sizeof(path), "%s/%s.%s", media_dir, base, extensions[i]);
-		if (file_exists(path)) return 1;
-	}
-	return 0;
-}
-
 static int png_file_valid(const char* path) {
 	FILE* file = fopen(path, "rb");
 	if (!file) return 0;
@@ -634,15 +593,6 @@ static int png_file_valid(const char* path) {
 	fclose(file);
 	static const unsigned char signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
 	return read == sizeof(header) && memcmp(header, signature, sizeof(signature)) == 0;
-}
-
-static int jpeg_file_valid(const char* path) {
-	FILE* file = fopen(path, "rb");
-	if (!file) return 0;
-	unsigned char header[3];
-	size_t read = fread(header, 1, sizeof(header), file);
-	fclose(file);
-	return read == sizeof(header) && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff;
 }
 
 typedef struct {
@@ -731,63 +681,6 @@ static int download_support_images(ScrapeContext* context, const char* directory
 	return downloaded;
 }
 
-static const char* box_image_extension(const SC_Media* media) {
-	if (!media) return NULL;
-	if (!media->format[0] || !strcasecmp(media->format, "png")) return "png";
-	if (!strcasecmp(media->format, "jpg") || !strcasecmp(media->format, "jpeg")) return "jpg";
-	return NULL;
-}
-
-static int download_box_image(ScrapeContext* context, const char* directory,
-		const char* base, const SC_Game* game, char** box_file, int game_index,
-		int start_percent, int end_percent) {
-	if (!game || !game->has_box_media || !box_file) return 0;
-	const SC_Media* media = &game->box_media;
-	const char* ext = box_image_extension(media);
-	if (!ext) {
-		if (context->options.verbose) {
-			printf("  box art: skipped %s format\n", media->format);
-		}
-		return 0;
-	}
-	char filename[SC_PATH_MAX];
-	snprintf(filename, sizeof(filename), "%s.%s", base, ext);
-	char destination[SC_PATH_MAX];
-	snprintf(destination, sizeof(destination), "%s/%s", directory, filename);
-	emit_progress(context, game_index, start_percent, "Downloading cover art");
-	SupportProgress progress = {
-		.context = context,
-		.index = game_index,
-		.item = 1,
-		.count = 1,
-		.start_percent = start_percent,
-		.end_percent = end_percent,
-		.last_percent = start_percent,
-	};
-	char error[256];
-	if (SC_download(media->url, destination, support_download_progress, &progress,
-			error, sizeof(error)) != 0) {
-		printf("  box art: %s\n", error);
-		context->stats.errors++;
-		emit_progress(context, game_index, end_percent, "Downloading cover art");
-		return 0;
-	}
-	int valid = !strcmp(ext, "png") ? png_file_valid(destination) : jpeg_file_valid(destination);
-	if (!valid) {
-		unlink(destination);
-		printf("  box art: downloaded file was not a valid %s\n",
-			!strcmp(ext, "png") ? "PNG" : "JPEG");
-		context->stats.errors++;
-		emit_progress(context, game_index, end_percent, "Downloading cover art");
-		return 0;
-	}
-	*box_file = strdup(filename);
-	context->stats.images++;
-	emit_progress(context, game_index, end_percent, "Downloading cover art");
-	if (context->options.verbose) printf("  box art -> %s\n", filename);
-	return 1;
-}
-
 static void report_not_found(const ScrapeContext* context, const char* path) {
 	printf("  not found: %s\n", baseName(path));
 }
@@ -824,9 +717,8 @@ static void scrape_file(ScrapeContext* context, const char* path, int index) {
 	char metadata_path[SC_PATH_MAX];
 	snprintf(metadata_path, sizeof(metadata_path), "%s/%s.json", media_dir, base);
 	if (!context->options.force && file_exists(metadata_path) &&
-			metadata_schema_current(metadata_path) &&
 			(context->options.no_media || metadata_is_not_found(metadata_path) ||
-				has_support_image(media_dir, base) || has_box_image(media_dir, base))) {
+				has_support_image(media_dir, base))) {
 		context->stats.skipped++;
 		if (context->options.verbose) printf("  skip: %s\n", filename);
 		emit_progress(context, index, 100, "Already scraped");
@@ -879,7 +771,7 @@ static void scrape_file(ScrapeContext* context, const char* path, int index) {
 	}
 	if (result == 1) {
 		write_metadata(media_dir, base, context, path, size, crc, md5, sha1,
-			NULL, NULL, 0, NULL, "not_found");
+			NULL, NULL, 0, "not_found");
 		report_not_found(context, path);
 		context->stats.not_found++;
 		emit_progress(context, index, 100, "Not found");
@@ -893,40 +785,29 @@ static void scrape_file(ScrapeContext* context, const char* path, int index) {
 
 	char* media_files[SC_MAX_MEDIA];
 	memset(media_files, 0, sizeof(media_files));
-	char* box_file = NULL;
 	int downloaded = 0;
-	int has_art = game.media_count > 0 || game.has_box_media;
-	if (!context->options.no_media && has_art) {
+	if (!context->options.no_media && game.media_count > 0) {
 		emit_progress(context, index, 45, "Downloading artwork");
-		if (game.media_count > 0) {
-			downloaded = download_support_images(context, media_dir, base, &game, media_files, SC_MAX_MEDIA, index);
-		}
-		if (game.has_box_media) {
-			int box_start = game.media_count > 0 ? 85 : 45;
-			int box_end = game.media_count > 0 ? 88 : 85;
-			downloaded += download_box_image(context, media_dir, base, &game, &box_file, index,
-				box_start, box_end);
-		}
+		downloaded = download_support_images(context, media_dir, base, &game, media_files, SC_MAX_MEDIA, index);
 	}
-	else if (!has_art) {
-		printf("  no support-2D or box-2D media in response\n");
+	else if (game.media_count == 0) {
+		printf("  no support-2D media in response\n");
 		emit_progress(context, index, 80, "No artwork");
 	}
 	else {
 		emit_progress(context, index, 80, "Metadata only");
 	}
 
-	emit_progress(context, index, 90, "Saving metadata");
+	emit_progress(context, index, 88, "Saving metadata");
 	int metadata_failed = 0;
 	if (write_metadata(media_dir, base, context, path, size, crc, md5, sha1,
-			&game, (const char* const*)media_files, game.media_count, box_file, "matched") != 0) {
+			&game, (const char* const*)media_files, game.media_count, "matched") != 0) {
 		printf("  error: could not write metadata\n");
 		context->stats.errors++;
 		metadata_failed = 1;
 	}
 
 	for (int i = 0; i < SC_MAX_MEDIA; i++) free(media_files[i]);
-	free(box_file);
 	context->stats.matched++;
 	emit_progress(context, index, 100, metadata_failed ? "Metadata error" : "Done");
 	emit_done(context, index, metadata_failed ? "error" : "matched");

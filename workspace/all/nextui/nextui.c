@@ -2202,31 +2202,6 @@ static int Neo_entry_support_path(Entry* entry, char* out, size_t out_size) {
 	return 0;
 }
 
-static const char* Neo_media_asset_tag(const char* tag) {
-	if (!tag || !tag[0]) return NULL;
-	if (!strcasecmp(tag, "MGBA")) return "GBA";
-	if (!strcasecmp(tag, "SGB")) return "GB";
-	if (!strcasecmp(tag, "SUPA") || !strcasecmp(tag, "SNES")) return "SFC";
-	if (!strcasecmp(tag, "SATURN")) return "SAT";
-	if (!strcasecmp(tag, "PSX")) return "PS";
-	if (!strcasecmp(tag, "TG16")) return "PCE";
-	if (!strcasecmp(tag, "GEN") || !strcasecmp(tag, "MEGA") ||
-			!strcasecmp(tag, "MEGADRIVE")) return "MD";
-	if (!strcasecmp(tag, "FBA") || !strcasecmp(tag, "MAME") ||
-			!strcasecmp(tag, "ARCADE")) return "FBN";
-	return tag;
-}
-
-static int Neo_media_placeholder_path(Entry* entry, char* out, size_t out_size) {
-	if (!entry || !entry->path || out_size == 0) return 0;
-	char tag[MAX_PATH];
-	getEmuName(entry->path, tag);
-	const char* asset = Neo_media_asset_tag(tag);
-	if (!asset || !asset[0]) return 0;
-	snprintf(out, out_size, RES_PATH "/media/%s.png", asset);
-	return exists(out);
-}
-
 static int Neo_cart_available(Entry* entry) {
 	if (!entry || !CFG_getShowGameArt()) return 0;
 	if (entry->type == ENTRY_ROM) return 1;
@@ -2243,7 +2218,8 @@ static int Neo_entry_media_info(Entry* entry, char* art, size_t art_size,
 	if (art && art_size) {
 		art[0] = '\0';
 		if (!Neo_entry_support_path(entry, art, art_size)) {
-			Neo_media_placeholder_path(entry, art, art_size);
+			if (entry && entry->path)
+				getEmuPlaceholderPath(entry->path, art, art_size);
 		}
 	}
 	if (kind) *kind = Neo_entry_media_kind(entry);

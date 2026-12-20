@@ -366,17 +366,14 @@ static void parse_media(const char* json, const jsmntok_t* tokens, int count, in
 	SC_Media found[SC_MAX_MEDIA];
 	int found_count = 0;
 	int best_rank = 1000;
-	int box_rank = 1000;
 	memset(found, 0, sizeof(found));
 
-	for (int i = 0; i < tokens[medias].size; i++) {
+	for (int i = 0; i < tokens[medias].size && found_count < SC_MAX_MEDIA; i++) {
 		int item = array_get(tokens, count, medias, i);
 		if (item < 0 || tokens[item].type != JSMN_OBJECT) continue;
 		char type[32] = {0};
 		object_get_text(json, tokens, count, item, "type", type, sizeof(type));
-		int is_support = strcasecmp(type, "support-2D") == 0;
-		int is_box = strcasecmp(type, "box-2D") == 0;
-		if (!is_support && !is_box) continue;
+		if (strcasecmp(type, "support-2D") != 0) continue;
 
 		SC_Media media;
 		memset(&media, 0, sizeof(media));
@@ -387,21 +384,11 @@ static void parse_media(const char* json, const jsmntok_t* tokens, int count, in
 		object_get_text(json, tokens, count, item, "sha1", media.sha1, sizeof(media.sha1));
 		object_get_text(json, tokens, count, item, "url", media.url, sizeof(media.url));
 		if (!media.url[0]) continue;
+		media.index = media_disc_index(media.url);
 
 		int rank = region_rank(media.region);
-		if (is_box) {
-			if (!out->has_box_media || rank < box_rank) {
-				media.index = 0;
-				out->box_media = media;
-				out->has_box_media = 1;
-				box_rank = rank;
-			}
-			continue;
-		}
-
-		media.index = media_disc_index(media.url);
 		if (rank < best_rank) best_rank = rank;
-		if (found_count < SC_MAX_MEDIA) found[found_count++] = media;
+		found[found_count++] = media;
 	}
 
 	for (int i = 0; i < found_count && out->media_count < SC_MAX_MEDIA; i++) {

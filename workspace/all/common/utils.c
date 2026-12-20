@@ -384,6 +384,34 @@ void getEmuPath(char* emu_name, char* pak_path) {
 	sprintf(pak_path, "%s/Emus/%s.pak/launch.sh", PAKS_PATH, emu_name);
 }
 
+int getEmuPlaceholderPath(const char* rom_path, char* out, size_t out_size) {
+	if (!rom_path || !rom_path[0] || !out || out_size == 0) return 0;
+	out[0] = '\0';
+	char full[MAX_PATH];
+	if (prefixMatch((char*)ROMS_PATH, rom_path)) {
+		snprintf(full, sizeof(full), "%s", rom_path);
+	}
+	else {
+		snprintf(full, sizeof(full), "%s/%s", ROMS_PATH, rom_path);
+	}
+	char tag[MAX_PATH];
+	getEmuName(full, tag);
+	const char* asset = tag;
+	if (!strcasecmp(tag, "MGBA")) asset = "GBA";
+	else if (!strcasecmp(tag, "SGB")) asset = "GB";
+	else if (!strcasecmp(tag, "SUPA") || !strcasecmp(tag, "SNES")) asset = "SFC";
+	else if (!strcasecmp(tag, "SATURN")) asset = "SAT";
+	else if (!strcasecmp(tag, "PSX")) asset = "PS";
+	else if (!strcasecmp(tag, "TG16")) asset = "PCE";
+	else if (!strcasecmp(tag, "GEN") || !strcasecmp(tag, "MEGA") ||
+			!strcasecmp(tag, "MEGADRIVE")) asset = "MD";
+	else if (!strcasecmp(tag, "FBA") || !strcasecmp(tag, "MAME") ||
+			!strcasecmp(tag, "ARCADE")) asset = "FBN";
+	if (!asset || !asset[0]) return 0;
+	snprintf(out, out_size, RES_PATH "/media/%s.png", asset);
+	return access(out, F_OK) == 0;
+}
+
 void normalizeNewline(char* line) {
 	int len = strlen(line);
 	if (len>1 && line[len-1]=='\n' && line[len-2]=='\r') { // windows!
