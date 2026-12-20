@@ -46,6 +46,19 @@ launcher.
   light/dark themes own the look. The palette-file backend remains in place for
   a future advanced editor.
 
+## Boot and install branding
+
+- Boot and install/update screens stay dark regardless of the Light/Dark
+  setting. The core NBUI logo uses the dark-mode Neo roles: `NBUI` on one line
+  in Space Grotesk Bold (`#15161A`) inside a rounded yellow selected-row card
+  (`#F2D05A`) with an off-white ink border (`#ECEEF2`) and an offset black hard
+  shadow, on transparent or `#181A21` backgrounds.
+- Shipped as the 440x192 transparent `skeleton/SYSTEM/res/logo.png` (and the
+  platform `install/logo.png` copies used by `show2`), the updated
+  `Bootlogo.pak` NextUI presets (`bootlogo_minui_next.bmp` / `MinUI Next.bmp`),
+  and the H700 boot-shim `fbsplash` rendering. Install/update layouts remain
+  unchanged for now; they only receive the new logo.
+
 ## Type system
 
 - Display / cover titles: **Archivo Black** (`font-display.ttf`, OFL).

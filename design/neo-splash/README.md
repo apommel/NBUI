@@ -1,11 +1,18 @@
 # NBUI Neo splash concepts
 
-Vector sources and PNG renders for the Neo-style startup/update screens.
+Vector source and PNG render for the Neo-style startup/update logo, plus
+earlier layout previews for the boot/splash and update/install screens.
 
-- `nbui-logo.png` (512x512 RGBA, transparent) — drop-in shape for `logo.png` / `splash_logo.png` previews.
-- `nbui-splash-screen.png` (1024x768) — boot/splash screen layout preview.
-- `nbui-update-screen.png` (1024x768) — "Updating NBUI" installer screen preview.
-- `nbui-install-screen.png` (1024x768) — "Installing NBUI" installer screen preview.
+Dark-mode Neo palette (boot and install screens are always dark):
+background `#181A21`, paper `#232630`, ink `#ECEEF2`, accent ink `#15161A`,
+yellow `#F2D05A`, black shadow `#000000`.
 
-Palette: paper/bg `#FFF9EE` / `#F2EBDD`, ink `#141414`, yellow `#FFC93C`,
-orange `#FF7A1A`, blue `#4D6BFF`, green `#36D07A`.
+- `nbui-logo.png` (440x192 RGBA, transparent) — horizontal `NBUI` wordmark
+  inside a rounded selected-row card with ink border and hard shadow.
+- `nbui-splash-screen.png` (1024x768) — earlier boot/splash screen layout preview.
+- `nbui-update-screen.png` (1024x768) — earlier "Updating NBUI" installer screen preview.
+- `nbui-install-screen.png` (1024x768) — earlier "Installing NBUI" installer screen preview.
+
+The logo asset is the shipped logo for boot logos, install/update splashes and
+the `res/logo.png` system logo. Boot and install screens are always dark mode,
+so the logo uses the dark-mode palette rather than following the user's theme.

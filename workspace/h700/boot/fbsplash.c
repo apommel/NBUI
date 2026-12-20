@@ -122,6 +122,29 @@ static void draw_text(uint8_t *fb, struct fb_var_screeninfo *v, struct fb_fix_sc
 	}
 }
 
+static void fill_round_rect(uint8_t *fb, struct fb_var_screeninfo *v, struct fb_fix_screeninfo *f,
+		int x, int y, int w, int h, int radius, uint32_t pixel) {
+	if (w <= 0 || h <= 0) return;
+	if (radius > w / 2) radius = w / 2;
+	if (radius > h / 2) radius = h / 2;
+	for (int row = 0; row < h; row++) {
+		int inset = 0;
+		if (radius > 0) {
+			int d = row < radius ? row : (row >= h - radius ? h - 1 - row : radius);
+			if (d < radius) {
+				// Match the shared Neo corner geometry.
+				int dy2 = 2 * radius - 2 * d - 1;
+				long long target = 4LL * radius * radius - (long long)dy2 * dy2;
+				int dx2 = 0;
+				while ((long long)(dx2 + 1) * (dx2 + 1) <= target) dx2++;
+				inset = radius - (dx2 + 1) / 2;
+				if (inset < 0) inset = 0;
+			}
+		}
+		fill_rect(fb, v, f, x + inset, y + row, w - inset * 2, 1, pixel);
+	}
+}
+
 int main(int argc, char **argv) {
 	const char *message = argc > 1 ? argv[1] : "STARTING NEXTUI";
 	int fd = open("/dev/fb0", O_RDWR);
@@ -146,11 +169,14 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 
-	uint32_t bg = make_pixel(&v, 13, 17, 20);
-	uint32_t panel = make_pixel(&v, 29, 36, 40);
-	uint32_t accent = make_pixel(&v, 85, 214, 183);
-	uint32_t text = make_pixel(&v, 235, 241, 241);
-	uint32_t dim = make_pixel(&v, 120, 134, 134);
+	// Dark-mode Neo palette (boot screens stay dark regardless of theme setting).
+	uint32_t bg = make_pixel(&v, 0x18, 0x1a, 0x21);       // NEO_BG
+	uint32_t panel = make_pixel(&v, 0x23, 0x26, 0x30);    // NEO_PAPER
+	uint32_t yellow = make_pixel(&v, 0xf2, 0xd0, 0x5a);   // NEO_YELLOW
+	uint32_t border = make_pixel(&v, 0xec, 0xee, 0xf2);   // NEO_INK
+	uint32_t accent_ink = make_pixel(&v, 0x15, 0x16, 0x1a); // NEO_ACCENT_INK
+	uint32_t dim = make_pixel(&v, 0xa9, 0xae, 0xb8);      // NEO_INK_SOFT
+	uint32_t black = make_pixel(&v, 0, 0, 0);
 
 	fill_rect(fb, &v, &f, 0, 0, v.xres, v.yres, bg);
 	int scale = v.xres < 600 ? 3 : 4;
@@ -163,15 +189,45 @@ int main(int argc, char **argv) {
 	int panel_x = center_x - panel_w / 2;
 	int panel_y = center_y - panel_h / 2;
 	fill_rect(fb, &v, &f, panel_x, panel_y, panel_w, panel_h, panel);
-	fill_rect(fb, &v, &f, panel_x, panel_y, panel_w, 4, accent);
+	fill_rect(fb, &v, &f, panel_x, panel_y, panel_w, 4, yellow);
 
-	int logo_w = text_width("NEXTUI", logo_scale);
-	draw_text(fb, &v, &f, center_x - logo_w / 2, panel_y + panel_h / 4 - 24, "NEXTUI", logo_scale, text);
+	// Shared NBUI boxed logo: dark-mode selected-row card with ink border,
+	// offset hard shadow and accent-ink wordmark on one line.
+	int box_border = logo_scale / 2;
+	if (box_border < 2) box_border = 2;
+	int box_shadow = logo_scale * 3 / 4;
+	if (box_shadow < 3) box_shadow = 3;
+	int box_radius = logo_scale + 4;
+	const char *logo_text = "NBUI";
+	int logo_text_w = text_width(logo_text, logo_scale);
+	int logo_text_h = 7 * logo_scale;
+	int box_pad_x = logo_scale * 3;
+	int box_pad_y = logo_scale * 3 / 2;
+	int logo_w = logo_text_w + box_pad_x * 2;
+	int logo_h = logo_text_h + box_pad_y * 2;
+	int logo_x = center_x - logo_w / 2;
+	int msg_y = panel_y + panel_h * 2 / 3;
+	int area_top = panel_y + 4;
+	int area_bottom = msg_y - 8;
+	int logo_y = area_top + (area_bottom - area_top - (logo_h + box_shadow)) / 2;
+	if (logo_y < area_top) logo_y = area_top;
+	fill_round_rect(fb, &v, &f, logo_x + box_shadow, logo_y + box_shadow,
+		logo_w, logo_h, box_radius, black);
+	fill_round_rect(fb, &v, &f, logo_x, logo_y,
+		logo_w, logo_h, box_radius, border);
+	int inner_radius = box_radius - box_border;
+	if (inner_radius < 0) inner_radius = 0;
+	fill_round_rect(fb, &v, &f,
+		logo_x + box_border, logo_y + box_border,
+		logo_w - box_border * 2, logo_h - box_border * 2,
+		inner_radius, yellow);
+	draw_text(fb, &v, &f, logo_x + box_pad_x, logo_y + box_pad_y,
+		logo_text, logo_scale, accent_ink);
 
 	char msg[64];
 	snprintf(msg, sizeof(msg), "%s", message);
 	int msg_w = text_width(msg, scale);
-	draw_text(fb, &v, &f, center_x - msg_w / 2, panel_y + panel_h * 2 / 3, msg, scale, dim);
+	draw_text(fb, &v, &f, center_x - msg_w / 2, msg_y, msg, scale, dim);
 
 	msync(fb, map_len, MS_SYNC);
 	munmap(fb, map_len);
