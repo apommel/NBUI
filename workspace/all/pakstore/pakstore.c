@@ -87,15 +87,6 @@ typedef enum {
 } OpKind;
 
 typedef struct {
-	SDL_atomic_t done;
-	SDL_Thread* thread;
-	int ok;
-	char* data;
-	size_t size;
-	char error[256];
-} LoadJob;
-
-typedef struct {
 	TTF_Font* font;
 	uint32_t color;
 	int line_gap;
@@ -180,7 +171,7 @@ typedef struct {
 static ProgressListState op_list;
 
 static SDL_Surface* screen = NULL;
-static int quit_requested = 0;
+static volatile sig_atomic_t quit_requested = 0;
 static int show_setting = 0;
 
 static Storefront storefront;
@@ -190,8 +181,9 @@ static PakConfig config;
 static int experimental_unlocked = 0;
 static int experimental_notice_pending = 0;
 
-static LoadJob load_job;
+static pid_t load_pid = 0;
 static int load_active = 0;
+static char load_tmp_path[256];
 static char load_error[256];
 
 static Screen screen_id = SCREEN_LOADING;
@@ -636,83 +628,53 @@ static void refresh_all_views(void) {
 ///////////////////////////////////////
 // Storefront loading
 
-static int load_thread(void* arg) {
-	LoadJob* job = (LoadJob*)arg;
-	char error[256] = "";
-	char* data = NULL;
-	size_t size = 0;
-	int ok = storefront_fetch_data(&data, &size, error, sizeof(error));
-	if (ok) {
-		job->data = data;
-		job->size = size;
-		job->ok = 1;
-	}
-	else {
-		free(data);
-		job->ok = 0;
-		copy_text(job->error, sizeof(job->error), error[0] ? error : "Network request failed");
-	}
-	SDL_AtomicSet(&job->done, 1);
-	return 0;
+static int spawn_storefront_fetch(const char* url, const char* path, pid_t* out_pid) {
+	const char* argv[] = {
+		"curl", "-f", "-s", "-k", "-L", "--http1.1",
+		"--connect-timeout", "15", "--max-time", "30",
+		"-A", "NBUI", "-o", path, url, NULL
+	};
+	posix_spawn_file_actions_t actions;
+	posix_spawnattr_t attr;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawnattr_init(&attr);
+	posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	sigset_t all, none;
+	sigfillset(&all);
+	sigemptyset(&none);
+	posix_spawnattr_setsigdefault(&attr, &all);
+	posix_spawnattr_setsigmask(&attr, &none);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+	pid_t pid = 0;
+	int rc = posix_spawnp(&pid, "curl", &actions, &attr,
+		(char* const*)argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	posix_spawnattr_destroy(&attr);
+	if (rc != 0) return 0;
+	*out_pid = pid;
+	return 1;
 }
 
-static void start_storefront_load(void) {
-	if (!pakdb_init()) {
-		copy_text(load_error, sizeof(load_error), "Could not open the installed paks database.");
-		screen_id = SCREEN_LOAD_ERROR;
-		return;
+static void cancel_storefront_fetch(void) {
+	if (load_pid > 0) {
+		kill_and_reap(load_pid);
+		load_pid = 0;
 	}
-	pakdb_load_config(&config);
-	if (load_job.data) {
-		free(load_job.data);
-		load_job.data = NULL;
-	}
-	if (load_job.thread) {
-		SDL_WaitThread(load_job.thread, NULL);
-		load_job.thread = NULL;
-	}
-	memset(&load_job, 0, sizeof(load_job));
-	SDL_AtomicSet(&load_job.done, 0);
-	load_active = 1;
-	load_job.thread = SDL_CreateThread(load_thread, "pakstore-load", &load_job);
-	if (!load_job.thread) {
-		load_active = 0;
-		copy_text(load_error, sizeof(load_error), "Could not start the storefront request.");
-		screen_id = SCREEN_LOAD_ERROR;
-		return;
-	}
-	screen_id = SCREEN_LOADING;
-}
-
-static void poll_storefront_load(int* dirty) {
-	if (!load_active) return;
-	if (!SDL_AtomicGet(&load_job.done)) return;
-	if (load_job.thread) {
-		SDL_WaitThread(load_job.thread, NULL);
-		load_job.thread = NULL;
+	if (load_tmp_path[0]) {
+		unlink(load_tmp_path);
+		load_tmp_path[0] = '\0';
 	}
 	load_active = 0;
-	if (!load_job.ok) {
-		copy_text(load_error, sizeof(load_error),
-			load_job.error[0] ? load_job.error : "Network request failed");
-		screen_id = SCREEN_LOAD_ERROR;
-		*dirty = 1;
-		return;
-	}
+}
+
+static int apply_storefront_json(const char* data, size_t size, int* dirty) {
 	Storefront parsed;
 	memset(&parsed, 0, sizeof(parsed));
-	if (!load_job.data || !storefront_parse(load_job.data, load_job.size, &parsed)) {
-		free(load_job.data);
-		load_job.data = NULL;
-		load_job.size = 0;
-		copy_text(load_error, sizeof(load_error), "Storefront data could not be read.");
-		screen_id = SCREEN_LOAD_ERROR;
-		*dirty = 1;
-		return;
+	if (!data || size == 0 || !storefront_parse(data, size, &parsed)) {
+		storefront_free(&parsed);
+		return 0;
 	}
-	free(load_job.data);
-	load_job.data = NULL;
-	load_job.size = 0;
 	storefront_free(&storefront);
 	storefront = parsed;
 	storefront_ready = 1;
@@ -728,6 +690,111 @@ static void poll_storefront_load(int* dirty) {
 	main_selected = 0;
 	list_shake.active = 0;
 	screen_id = SCREEN_MAIN;
+	if (dirty) *dirty = 1;
+	return 1;
+}
+
+static int try_cached_storefront(int* dirty) {
+	char* data = NULL;
+	size_t size = 0;
+	if (!storefront_read_cache(&data, &size)) return 0;
+	int ok = apply_storefront_json(data, size, dirty);
+	free(data);
+	return ok;
+}
+
+static void start_storefront_load(void) {
+	if (!pakdb_init()) {
+		copy_text(load_error, sizeof(load_error), "Could not open the installed paks database.");
+		screen_id = SCREEN_LOAD_ERROR;
+		return;
+	}
+	pakdb_load_config(&config);
+	cancel_storefront_fetch();
+	const char* source = storefront_source_url();
+	if (storefront_source_is_http(source)) {
+		snprintf(load_tmp_path, sizeof(load_tmp_path),
+			"/tmp/pakstore-storefront-%d.json", (int)getpid());
+		unlink(load_tmp_path);
+		pid_t pid = 0;
+		if (!spawn_storefront_fetch(source, load_tmp_path, &pid)) {
+			load_tmp_path[0] = '\0';
+			if (try_cached_storefront(NULL)) return;
+			copy_text(load_error, sizeof(load_error), "Could not start the storefront request.");
+			screen_id = SCREEN_LOAD_ERROR;
+			return;
+		}
+		load_pid = pid;
+		load_active = 1;
+		screen_id = SCREEN_LOADING;
+		return;
+	}
+	char* data = NULL;
+	size_t size = 0;
+	char read_error[256] = "";
+	if (!storefront_read_source_file(source, &data, &size,
+			read_error, sizeof(read_error))) {
+		copy_text(load_error, sizeof(load_error),
+			read_error[0] ? read_error : "Could not read storefront file");
+		screen_id = SCREEN_LOAD_ERROR;
+		return;
+	}
+	int ok = apply_storefront_json(data, size, NULL);
+	free(data);
+	if (!ok) {
+		copy_text(load_error, sizeof(load_error), "Storefront data could not be read.");
+		screen_id = SCREEN_LOAD_ERROR;
+		return;
+	}
+	screen_id = SCREEN_MAIN;
+}
+
+static void poll_storefront_load(int* dirty) {
+	if (!load_active) return;
+	int status = 0;
+	pid_t r = waitpid(load_pid, &status, WNOHANG);
+	if (r == 0) return;
+	int exit_code = -1;
+	if (r == load_pid && WIFEXITED(status)) exit_code = WEXITSTATUS(status);
+	load_pid = 0;
+	load_active = 0;
+	char* data = NULL;
+	size_t size = 0;
+	if (exit_code == 0 && load_tmp_path[0]) {
+		char read_error[256] = "";
+		storefront_read_source_file(load_tmp_path, &data, &size,
+			read_error, sizeof(read_error));
+	}
+	if (load_tmp_path[0]) {
+		unlink(load_tmp_path);
+		load_tmp_path[0] = '\0';
+	}
+	if (data && size > 0) {
+		int applied = apply_storefront_json(data, size, dirty);
+		if (applied) {
+			storefront_write_cache(data, size);
+			free(data);
+			return;
+		}
+		free(data);
+	}
+	if (try_cached_storefront(dirty)) return;
+	if (exit_code == 6 || exit_code == 7)
+		copy_text(load_error, sizeof(load_error),
+			"Could not reach the storefront. Check Wi-Fi.");
+	else if (exit_code == 22)
+		copy_text(load_error, sizeof(load_error),
+			"The storefront server returned an error.");
+	else if (exit_code == 28)
+		copy_text(load_error, sizeof(load_error),
+			"The storefront request timed out.");
+	else if (exit_code == 35)
+		copy_text(load_error, sizeof(load_error),
+			"Could not connect securely to the storefront.");
+	else
+		copy_text(load_error, sizeof(load_error),
+			"Could not load the storefront.");
+	screen_id = SCREEN_LOAD_ERROR;
 	*dirty = 1;
 }
 
@@ -1866,7 +1933,14 @@ static void progress_draw(void) {
 	int content_w = screen->w - pad * 2;
 	int content_top = NEO_LIST_TOP;
 	int content_bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
-	int card_h = SCALE1(36);
+	int inner = SCALE1(4);
+	int col_gap = SCALE1(6);
+	int label_h = TTF_FontHeight(font.label);
+	int bar_h = SCALE1(10);
+	int info_gap = SCALE1(1);
+	int label_gap = SCALE1(2);
+	int block_h = label_h + info_gap + label_h + label_gap + bar_h + shadow;
+	int card_h = block_h + SCALE1(6) * 2;
 	int gap = SCALE1(4);
 	int row_h = NEO_ROW_H;
 	int available = content_bottom - card_h - gap - content_top;
@@ -1910,19 +1984,13 @@ static void progress_draw(void) {
 		}
 	}
 
-	int inner = SCALE1(4);
-	int col_gap = SCALE1(6);
-	int label_h = TTF_FontHeight(font.label);
-	int bar_h = SCALE1(10);
-	int row_gap = SCALE1(1);
-	int block_h = label_h + row_gap + label_h + row_gap + bar_h;
 	SDL_Rect card = { content_x, card_y, content_w, card_h };
 	NEO_card(screen, card, NEO_color(NEO_PAPER), border, shadow);
 	int inner_w = card.w - inner * 2;
 	int x = card.x + inner;
 	int info_y = card.y + (card.h - block_h) / 2;
-	int label_y = info_y + label_h + row_gap;
-	int bar_y = label_y + label_h + row_gap;
+	int label_y = info_y + label_h + info_gap;
+	int bar_y = label_y + label_h + label_gap;
 	int col_w = (inner_w - col_gap) / 2;
 	if (col_w < 1) col_w = 1;
 	int col1_x = x;
@@ -2244,7 +2312,10 @@ static void handle_loading(Uint32 now, int* dirty) {
 			experimental_unlocked = 1;
 			experimental_notice_pending = 1;
 		}
-		if (PAD_justPressed(BTN_B)) quit_requested = 1;
+		if (PAD_justPressed(BTN_B)) {
+			cancel_storefront_fetch();
+			quit_requested = 1;
+		}
 		poll_storefront_load(dirty);
 		if (screen_id == SCREEN_MAIN && experimental_notice_pending) {
 			experimental_notice_pending = 0;
@@ -2720,11 +2791,11 @@ int main(int argc, char** argv) {
 	memset(&result_state, 0, sizeof(result_state));
 	memset(&detail, 0, sizeof(detail));
 	memset(&info_panel, 0, sizeof(info_panel));
-	memset(&load_job, 0, sizeof(load_job));
 	detail.pak_index = -1;
 	detail.fetch_slot = -1;
-	load_job.ok = 0;
+	load_pid = 0;
 	load_active = 0;
+	load_tmp_path[0] = '\0';
 
 	start_storefront_load();
 
@@ -2814,14 +2885,13 @@ int main(int argc, char** argv) {
 		}
 	}
 
+	cancel_storefront_fetch();
 	detail_cleanup();
 	panel_clear(&info_panel);
 	free_surface(&overlay.surface);
 	storefront_free(&storefront);
 	pakdb_free_list(&installed);
 	pakdb_close();
-	if (load_active && load_job.thread && SDL_AtomicGet(&load_job.done))
-		SDL_WaitThread(load_job.thread, NULL);
 	QuitSettings();
 	PWR_quit();
 	PAD_quit();

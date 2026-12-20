@@ -63,8 +63,12 @@ typedef struct {
 	int capacity;
 } Storefront;
 
-int storefront_fetch_data(char** out_data, size_t* out_size,
+const char* storefront_source_url(void);
+int storefront_source_is_http(const char* source);
+int storefront_read_source_file(const char* source, char** out_data, size_t* out_size,
 	char* err, size_t err_size);
+int storefront_read_cache(char** out_data, size_t* out_size);
+void storefront_write_cache(const char* data, size_t size);
 int storefront_parse(const char* json, size_t size, Storefront* out);
 void storefront_free(Storefront* sf);
 int compare_versions(const char* a, const char* b);

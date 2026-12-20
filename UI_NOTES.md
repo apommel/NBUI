@@ -310,7 +310,8 @@ destination rules, `update_ignore` patterns, discovery of existing installs,
 the startup `L1+R1+START` experimental-pak chord and self-update restart flow.
 Successful storefront fetches are cached under `.userdata/<platform>/nextui-pak-store/`
 so the last storefront remains browsable for offline viewing if a later fetch
-fails.
+fails. Storefront downloads run as cancellable `curl` subprocesses that are
+reaped on cancel and quit, so leaving the loading screen returns promptly.
 
 - The main screen shows three shared `NEO_stat_card` tiles (Available,
   Installed, Updates) above `NEO_list_row` menu items for Available Updates,

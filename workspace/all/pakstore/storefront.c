@@ -6,7 +6,6 @@
 #include <string.h>
 #include <strings.h>
 
-#include "http.h"
 #include "defines.h"
 
 #define JSMN_HEADER
@@ -59,49 +58,22 @@ static int try_cache(char** out_data, size_t* out_size) {
 	return 1;
 }
 
-int storefront_fetch_data(char** out_data, size_t* out_size,
+const char* storefront_source_url(void) {
+	const char* override = getenv("STOREFRONT_OVERRIDE");
+	return (override && *override) ? override : STOREFRONT_URL;
+}
+
+int storefront_source_is_http(const char* source) {
+	return source &&
+		(!strncasecmp(source, "http://", 7) || !strncasecmp(source, "https://", 8));
+}
+
+int storefront_read_source_file(const char* source, char** out_data, size_t* out_size,
 		char* err, size_t err_size) {
 	if (out_data) *out_data = NULL;
 	if (out_size) *out_size = 0;
 	if (err && err_size) err[0] = '\0';
-	const char* override = getenv("STOREFRONT_OVERRIDE");
-	const char* source = (override && *override) ? override : STOREFRONT_URL;
-
-	if (!strncasecmp(source, "http://", 7) || !strncasecmp(source, "https://", 8)) {
-		HTTP_Response* response = HTTP_get(source);
-		if (!response) {
-			if (try_cache(out_data, out_size)) return 1;
-			if (err) snprintf(err, err_size, "Could not reach the storefront.");
-			return 0;
-		}
-		if (response->http_status != 200 || !response->data) {
-			int status = response->http_status;
-			HTTP_freeResponse(response);
-			if (try_cache(out_data, out_size)) return 1;
-			if (err) {
-				if (status > 0) snprintf(err, err_size, "Storefront request failed (HTTP %d).", status);
-				else snprintf(err, err_size, "Could not reach the storefront.");
-			}
-			return 0;
-		}
-		char* copy = malloc(response->size + 1);
-		if (!copy) {
-			HTTP_freeResponse(response);
-			if (try_cache(out_data, out_size)) return 1;
-			if (err) snprintf(err, err_size, "Out of memory");
-			return 0;
-		}
-		memcpy(copy, response->data, response->size);
-		copy[response->size] = '\0';
-		write_file(STOREFRONT_CACHE_PATH, copy, response->size);
-		if (out_data) *out_data = copy;
-		else free(copy);
-		if (out_size) *out_size = response->size;
-		HTTP_freeResponse(response);
-		return 1;
-	}
-
-	const char* path = source;
+	const char* path = source ? source : "";
 	if (!strncasecmp(path, "file://", 7)) path += 7;
 	size_t size = 0;
 	char* data = read_file(path, &size);
@@ -113,6 +85,14 @@ int storefront_fetch_data(char** out_data, size_t* out_size,
 	else free(data);
 	if (out_size) *out_size = size;
 	return 1;
+}
+
+int storefront_read_cache(char** out_data, size_t* out_size) {
+	return try_cache(out_data, out_size);
+}
+
+void storefront_write_cache(const char* data, size_t size) {
+	write_file(STOREFRONT_CACHE_PATH, data, size);
 }
 
 ///////////////////////////////////////
