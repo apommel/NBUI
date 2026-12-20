@@ -101,6 +101,10 @@ enum {
 };
 void NEO_list_row(SDL_Surface* dst, SDL_Rect row, const char* text,
 	const char* meta, int state);
+// Thumbnail list row: leading square box art/placeholder, title, optional
+// right-aligned score/time meta, and a smaller caption below the title.
+void NEO_thumb_row(SDL_Surface* dst, SDL_Rect row, SDL_Surface* thumb,
+	const char* title, const char* meta, const char* caption, int state);
 
 // Progress bar: rounded track with a Neo border/shadow and an inset fill.
 // percent is clamped to 0..100; fill is a palette/RGBA colour.

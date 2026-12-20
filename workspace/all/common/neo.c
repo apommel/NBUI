@@ -1027,6 +1027,76 @@ void NEO_list_row(SDL_Surface* dst, SDL_Rect row, const char* text,
 	}
 }
 
+void NEO_thumb_row(SDL_Surface* dst, SDL_Rect row, SDL_Surface* thumb,
+		const char* title, const char* meta, const char* caption, int state) {
+	if (!dst || !title) return;
+	int border = NEO_border_width();
+	int shadow = NEO_shadow_offset();
+	uint32_t text_color = state == NEO_ROW_SELECTED ?
+		NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK);
+	uint32_t sub_color = state == NEO_ROW_SELECTED ?
+		NEO_color(NEO_ACCENT_INK) : NEO_color(NEO_INK_SOFT);
+	TTF_Font* title_font = state == NEO_ROW_SELECTED ? font.neoBold : font.neo;
+	if (state == NEO_ROW_SELECTED) {
+		NEO_card(dst, row, NEO_color(NEO_ROLE_SELECT), border, shadow);
+	}
+	else if (state == NEO_ROW_INACTIVE) {
+		NEO_card_flat(dst, row, NEO_color(NEO_ROLE_SURFACE), border);
+	}
+
+	int pad = SCALE1(4);
+	int gap = SCALE1(4);
+	int thumb_size = row.h - pad * 2;
+	if (thumb_size < SCALE1(8)) thumb_size = row.h;
+	SDL_Rect thumb_rect = {
+		row.x + pad,
+		row.y + (row.h - thumb_size) / 2,
+		thumb_size,
+		thumb_size
+	};
+	if (thumb) {
+		if (thumb->w == thumb_size && thumb->h == thumb_size)
+			SDL_BlitSurface(thumb, NULL, dst, &thumb_rect);
+		else
+			SDL_BlitScaled(thumb, NULL, dst, &thumb_rect);
+	}
+	else {
+		int radius = MIN(SCALE1(4), thumb_size / 2);
+		NEO_round_card_flat(dst, thumb_rect, NEO_color(NEO_PAPER), border, radius);
+		SDL_Rect icon;
+		GFX_assetRect(ASSET_GAMEPAD, &icon);
+		int ix = thumb_rect.x + (thumb_rect.w - icon.w) / 2;
+		int iy = thumb_rect.y + (thumb_rect.h - icon.h) / 2;
+		GFX_blitAssetColor(ASSET_GAMEPAD, NULL, dst, &(SDL_Rect){ix, iy}, NEO_color(NEO_INK));
+	}
+
+	int text_x = thumb_rect.x + thumb_rect.w + gap;
+	int right = row.x + row.w - pad;
+	int meta_w = (meta && *meta) ? NEO_text_width(font.neoBold, meta) : 0;
+	int meta_gap = meta_w ? gap : 0;
+	int text_w = right - text_x - meta_w - meta_gap;
+	if (text_w < 1) text_w = 1;
+	int title_h = TTF_FontHeight(title_font);
+	int caption_h = (caption && *caption) ? TTF_FontHeight(font.label) : 0;
+	int line_gap = caption_h ? SCALE1(1) : 0;
+	int block_h = title_h + line_gap + caption_h;
+	int block_y = row.y + (row.h - block_h) / 2;
+	char fitted[512];
+	NEO_fit_text(title_font, title, fitted, sizeof(fitted), text_w);
+	NEO_text(dst, title_font, fitted, text_x, block_y, text_w, text_color, -1);
+	if (caption_h > 0) {
+		NEO_fit_text(font.label, caption, fitted, sizeof(fitted), text_w);
+		NEO_text(dst, font.label, fitted, text_x, block_y + title_h + line_gap,
+			text_w, sub_color, -1);
+	}
+	if (meta_w > 0) {
+		int meta_h = TTF_FontHeight(font.neoBold);
+		int meta_x = right - meta_w;
+		int meta_y = row.y + (row.h - meta_h) / 2;
+		NEO_text(dst, font.neoBold, meta, meta_x, meta_y, meta_w, text_color, 1);
+	}
+}
+
 float NEO_spring_ease(float t) {
 	if (t <= 0.0f) return 0.0f;
 	if (t >= 1.0f) return 1.0f;

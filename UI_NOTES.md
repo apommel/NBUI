@@ -19,7 +19,9 @@ launcher.
   `NEO_wrap_text_block` / `NEO_text_wrapped` (safe UTF-8 truncation and full
   multi-line wrapping, used by Files and Pak Store), `NEO_list_row` (home-style
   selectable row with normal, yellow selected and flat inactive states, used
-  by Files and Pak Store), `NEO_toast_create` / `NEO_toast_rect` /
+  by Files and Pak Store), `NEO_thumb_row` (thumbnail/box-art row with title,
+  right-aligned time/score meta and caption, used by Game Tracker),
+  `NEO_toast_create` / `NEO_toast_rect` /
   `NEO_toast_draw` (shared `BOOTING...` / `EXITING...` bottom status toast),
   `NEO_spring_ease` / `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms
   selection bump and overshooting pop-in overlay, used by Files and Pak Store),
@@ -29,6 +31,7 @@ launcher.
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
 - Battery composition: `workspace/all/battery/battery.c`
+- Game Tracker composition: `workspace/all/gametime/gametime.c`
 - Block clock composition: `workspace/all/block/block.c`
 - Clock editor composition: `workspace/all/clock/clock.c`
 - Scraper composition: `workspace/all/scraperui/scraperui.c`
@@ -284,6 +287,26 @@ dashboard:
   toward 4H / right toward 16H, and `B` exits. Empty history shows an
   in-chart message instead of a blank plot. Brightness/volume hints use
   `NEO_blitHardwareHints` while a hardware setting is being adjusted.
+
+## Game Tracker
+
+`Game Tracker.pak` is the Neo playtime dashboard built in
+`workspace/all/gametime` and launched as `gametime.elf`. It keeps the original
+play activity data (per-game total time, average session length, play count,
+ordered by total time) and the original `UP`/`DOWN`/`B` navigation, without
+the old scroll hint chip.
+
+- Header with the shared `TOOLS / GAME TRACKER` title card, hardware pill and
+  a lilac `ALL TIME` tag in the gap.
+- Four `NEO_stat_card` tiles: Playtime (yellow, with `having fun` caption),
+  Games (lilac), Sessions (cyan) and Avg Play (green, per-session average).
+- The ranked list uses `NEO_thumb_row`: rounded box art (or the gamepad
+  placeholder when missing), game title, per-game total time as the bold
+  right-hand score, and `AVG ... · N PLAYS` as the caption. The selected row
+  is the yellow Neo card with the shared 160ms bump; a thin `NEO_scrollbar`
+  replaces the old page arrows.
+- An empty database shows the four zeroed cards plus a `No play time yet`
+  message card.
 
 ## Clock
 

@@ -174,8 +174,8 @@ PlayActivities *play_activity_find_all(void)
         if (sqlite3_step(stmt) != SQLITE_ROW)
             break;
 
-        PlayActivity *entry = play_activities->play_activity[i] = (PlayActivity *)malloc(sizeof(PlayActivity));
-        ROM *rom = play_activities->play_activity[i]->rom = (ROM *)malloc(sizeof(ROM));
+        PlayActivity *entry = play_activities->play_activity[i] = (PlayActivity *)calloc(1, sizeof(PlayActivity));
+        ROM *rom = play_activities->play_activity[i]->rom = (ROM *)calloc(1, sizeof(ROM));
         entry->first_played_at = NULL;
         entry->last_played_at = NULL;
 

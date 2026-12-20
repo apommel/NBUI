@@ -1,448 +1,400 @@
-// heavily modified from the Onion original: https://github.com/OnionUI/Onion/blob/main/src/playActivity/playActivityUI.c
-#include <stdio.h>
-#include <unistd.h>
-#include <stdbool.h>
+// Game Tracker - Neo playtime dashboard.
+// Data and interactions are based on the Onion play activity UI by way of the
+// original NextUI Game Tracker.
 #include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
 #include <msettings.h>
+#include <sqlite3.h>
+#include <gametimedb.h>
 
 #include "defines.h"
 #include "api.h"
 #include "utils.h"
+#include "config.h"
+#include "neo.h"
 
-#include <sqlite3.h>
-#include <gametimedb.h>
+typedef struct {
+	int pad;
+	int content_top;
+	int content_bottom;
+	int stat_h;
+	int gap;
+	int list_top;
+	int row_h;
+	int visible_rows;
+	int thumb_size;
+	int row_w;
+	int scroll_w;
+} Layout;
 
-struct ListLayout
-{
-    int list_display_size_x;
-    int list_display_size_y;
-    int list_display_start_x;
-    int list_display_start_y;
-    SDL_Rect list_display_rect;
-
-    int sub_title_x;
-    int sub_title_y;
-
-    int items_per_page;
-    int num_pages;
-} layout = {0};
-
+static Layout layout;
 static bool quit = false;
+static SDL_Surface* screen = NULL;
+static SDL_Surface** rom_images = NULL;
+static PlayActivities* play_activities = NULL;
+static NEO_Shake list_shake = {0};
+static int selected = 0;
+static int scroll = 0;
+static int total_sessions = 0;
+static int average_session = 0;
 
-static void sigHandler(int sig)
-{
-    switch (sig) {
-    case SIGINT:
-    case SIGTERM:
-        quit = true;
-        break;
-    default:
-        break;
-    }
+static void sigHandler(int sig) {
+	if (sig == SIGINT || sig == SIGTERM) quit = true;
 }
 
-#define BIG_PILL_SIZE 48
-#define IMG_MARGIN 8
-#define IMG_MAX_WIDTH BIG_PILL_SIZE - IMG_MARGIN
-#define IMG_MAX_HEIGHT BIG_PILL_SIZE - IMG_MARGIN
-
-static SDL_Surface *screen;
-static SDL_Surface **romImages;
-
-static PlayActivities *play_activities;
-
-///////
-
-int _renderText(const char *text, TTF_Font *font, SDL_Color color, SDL_Rect *rect, bool right_align)
-{
-    int text_width = 0;
-    SDL_Surface *textSurface = TTF_RenderUTF8_Blended(font, text, color);
-    if (textSurface != NULL) {
-        text_width = textSurface->w;
-        if (right_align)
-            SDL_BlitSurface(textSurface, NULL, screen, &(SDL_Rect){rect->w - textSurface->w, rect->y, rect->w, rect->h});
-        else
-            SDL_BlitSurface(textSurface, NULL, screen, rect);
-        SDL_FreeSurface(textSurface);
-    }
-    return text_width;
+static void format_playtime(int seconds, char* out, size_t size) {
+	if (seconds < 0) seconds = 0;
+	int hours = seconds / 3600;
+	int minutes = (seconds % 3600) / 60;
+	int secs = seconds % 60;
+	if (hours > 0) {
+		if (minutes > 0) snprintf(out, size, "%dh %dm", hours, minutes);
+		else snprintf(out, size, "%dh", hours);
+	}
+	else if (minutes > 0) {
+		if (secs > 0) snprintf(out, size, "%dm %ds", minutes, secs);
+		else snprintf(out, size, "%dm", minutes);
+	}
+	else {
+		snprintf(out, size, "%ds", secs);
+	}
 }
 
-int renderText(const char *text, TTF_Font *font, SDL_Color color, SDL_Rect *rect)
-{
-    return _renderText(text, font, color, rect, false);
+static SDL_Surface* loadRomImage(const char* image_path) {
+	if (!image_path || !image_path[0] || access(image_path, F_OK) != 0) return NULL;
+	SDL_Surface* img = IMG_Load(image_path);
+	if (!img) return NULL;
+	if (img->format->format != SDL_PIXELFORMAT_RGBA32) {
+		SDL_Surface* optimized = SDL_ConvertSurfaceFormat(img, SDL_PIXELFORMAT_RGBA32, 0);
+		SDL_FreeSurface(img);
+		img = optimized;
+		if (!img) return NULL;
+	}
+
+	int size = layout.thumb_size;
+	SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, size, size, 32, SDL_PIXELFORMAT_RGBA32);
+	if (!dst) {
+		SDL_FreeSurface(img);
+		return NULL;
+	}
+	SDL_FillRect(dst, NULL, SDL_MapRGBA(dst->format, 0, 0, 0, 0));
+	SDL_Rect imgRect = GFX_blitScaled(GFX_SCALE_FILL, img, dst);
+	int radius = SCALE1(4);
+	if (radius > size / 2) radius = size / 2;
+	GFX_ApplyRoundedCorners(dst, &imgRect, radius);
+	SDL_SetSurfaceBlendMode(dst, SDL_BLENDMODE_BLEND);
+	SDL_FreeSurface(img);
+	return dst;
 }
 
-int renderTextAlignRight(const char *text, TTF_Font *font, SDL_Color color, SDL_Rect *rect)
-{
-    return _renderText(text, font, color, rect, true);
+static void preloadRomImages(void) {
+	if (play_activities == NULL || play_activities->count <= 0) return;
+	rom_images = calloc((size_t)play_activities->count, sizeof(SDL_Surface*));
+	if (!rom_images) return;
+	for (int i = 0; i < play_activities->count; i++) {
+		PlayActivity* entry = play_activities->play_activity[i];
+		ROM* rom = entry ? entry->rom : NULL;
+		rom_images[i] = rom ? loadRomImage(rom->image_path) : NULL;
+	}
 }
 
-// Set a pixel color on the surface
-void _setPixel(SDL_Surface *surface, int x, int y, Uint32 color) {
-    if (x < 0 || x >= surface->w || y < 0 || y >= surface->h) {
-        return; // Out of bounds check
-    }
-
-    // Lock surface if needed
-    SDL_LockSurface(surface);
-
-    Uint8 *pixelPtr = (Uint8 *)surface->pixels + y * surface->pitch + x * surface->format->BytesPerPixel;
-
-    switch (surface->format->BytesPerPixel) {
-        case 1:
-            *pixelPtr = color;
-            break;
-        case 2:
-            *(Uint16 *)pixelPtr = color;
-            break;
-        case 3:
-            if (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
-                pixelPtr[0] = (color >> 16) & 0xFF;
-                pixelPtr[1] = (color >> 8) & 0xFF;
-                pixelPtr[2] = color & 0xFF;
-            } else {
-                pixelPtr[0] = color & 0xFF;
-                pixelPtr[1] = (color >> 8) & 0xFF;
-                pixelPtr[2] = (color >> 16) & 0xFF;
-            }
-            break;
-        case 4:
-            *(Uint32 *)pixelPtr = color;
-            break;
-    }
-
-    SDL_UnlockSurface(surface);
+static void freeRomImages(void) {
+	if (!rom_images) return;
+	for (int i = 0; i < play_activities->count; i++) {
+		if (rom_images[i]) SDL_FreeSurface(rom_images[i]);
+	}
+	free(rom_images);
+	rom_images = NULL;
 }
 
-// Draw a filled circle
-void _drawFilledCircle(SDL_Surface *surface, int cx, int cy, int radius, Uint32 color) {
-    for (int y = -radius; y <= radius; y++) {
-        for (int x = -radius; x <= radius; x++) {
-            if (x * x + y * y <= radius * radius) {
-                _setPixel(surface, cx + x, cy + y, color);
-            }
-        }
-    }
+static void initLayout(void) {
+	int pad = SCALE1(PADDING);
+	layout.pad = pad;
+	layout.content_top = NEO_LIST_TOP;
+	layout.content_bottom = screen->h - pad - NEO_HINT_H - SCALE1(6);
+	layout.stat_h = SCALE1(46);
+	layout.gap = SCALE1(4);
+	layout.list_top = layout.content_top + layout.stat_h + SCALE1(5);
+
+	int available_h = layout.content_bottom - layout.list_top;
+	int base_row_h = SCALE1(32);
+	int visible = available_h / base_row_h;
+	if (visible < 1) visible = 1;
+	layout.visible_rows = visible;
+	layout.row_h = available_h / visible;
+	if (layout.row_h < SCALE1(24)) layout.row_h = base_row_h;
+	layout.thumb_size = layout.row_h - SCALE1(8);
+	if (layout.thumb_size < SCALE1(12)) layout.thumb_size = layout.row_h;
+
+	layout.scroll_w = SCALE1(3);
+	layout.row_w = screen->w - pad * 2 - layout.scroll_w - SCALE1(4) - NEO_shadow_offset();
+	if (layout.row_w < SCALE1(60)) layout.row_w = SCALE1(60);
 }
 
-// Draw a filled rounded rectangle
-void renderRoundedRectangle(SDL_Rect rect, Uint32 color, int radius) {
-    // Fill the center and straight edges
-    SDL_Rect fillRect = {rect.x + radius, rect.y, rect.w - 2 * radius, rect.h};
-    SDL_FillRect(screen, &fillRect, color);
-
-    fillRect.x = rect.x;
-    fillRect.y = rect.y + radius;
-    fillRect.w = rect.w;
-    fillRect.h = rect.h - 2 * radius;
-    SDL_FillRect(screen, &fillRect, color);
-
-    // Draw the corner circles
-    _drawFilledCircle(screen, rect.x + radius, rect.y + radius, radius, color);                         // Top-left
-    _drawFilledCircle(screen, rect.x + rect.w - radius - 1, rect.y + radius, radius, color);            // Top-right
-    _drawFilledCircle(screen, rect.x + radius, rect.y + rect.h - radius - 1, radius, color);            // Bottom-left
-    _drawFilledCircle(screen, rect.x + rect.w - radius - 1, rect.y + rect.h - radius - 1, radius, color); // Bottom-right
+static void computeSummary(void) {
+	total_sessions = 0;
+	if (!play_activities) {
+		average_session = 0;
+		return;
+	}
+	for (int i = 0; i < play_activities->count; i++) {
+		PlayActivity* entry = play_activities->play_activity[i];
+		if (entry) total_sessions += entry->play_count;
+	}
+	average_session = total_sessions > 0 ?
+		play_activities->play_time_total / total_sessions : 0;
 }
 
-SDL_Surface *loadRomImage(char *image_path)
-{
-    if(!exists(image_path))
-        return NULL;
-
-    SDL_Surface *img = IMG_Load(image_path);
-    if(!img)
-        return NULL;
-
-    if(img->format->format != SDL_PIXELFORMAT_RGBA32) {
-        SDL_Surface *optimized = SDL_ConvertSurfaceFormat(img, SDL_PIXELFORMAT_RGBA32, 0);
-        SDL_FreeSurface(img); 
-        img = optimized;
-    }
-    
-    SDL_PixelFormat *ft = img->format;
-    SDL_Surface *dst = SDL_CreateRGBSurface(0, SCALE1(IMG_MAX_WIDTH), SCALE1(IMG_MAX_HEIGHT), ft->BitsPerPixel, ft->Rmask, ft->Gmask, ft->Bmask, ft->Amask);
-    SDL_Rect imgRect = GFX_blitScaled(GFX_SCALE_FILL, img, dst);
-    GFX_ApplyRoundedCorners(dst, &imgRect, SCALE1(18));
-    SDL_FreeSurface(img);
-
-    return dst;
+static void start_list_shake(int dir) {
+	NEO_shake_start(&list_shake, dir, CFG_getMenuAnimations());
 }
 
-void preloadRomImages()
-{
-    // load all rom images into SDL_Surfaces
-    romImages = malloc(sizeof(SDL_Surface *) * play_activities->count);
-    for (int i = 0; i < play_activities->count; i++) {
-        PlayActivity *entry = play_activities->play_activity[i];
-        ROM *rom = entry->rom;
-        romImages[i] = loadRomImage(rom->image_path);
-    }
+static int move_selection(int* sel, int count, int delta, int just_pressed) {
+	if (!sel || count <= 0) return 0;
+	int previous = *sel;
+	if (*sel >= count) *sel = count - 1;
+	if (*sel < 0) *sel = 0;
+	if (delta < 0) {
+		if (*sel > 0) (*sel)--;
+		else if (just_pressed) *sel = count - 1;
+	}
+	else if (delta > 0) {
+		if (*sel < count - 1) (*sel)++;
+		else if (just_pressed) *sel = 0;
+	}
+	return *sel != previous;
 }
 
-void freeRomImages()
-{
-    for (int i = 0; i < play_activities->count; i++) {
-        SDL_FreeSurface(romImages[i]);
-    }
-    free(romImages);
+static void clamp_scroll(int sel, int* start, int count, int rows) {
+	if (!start) return;
+	if (rows < 1) rows = 1;
+	if (count <= rows) {
+		*start = 0;
+		return;
+	}
+	int first = *start;
+	if (sel < first) first = sel;
+	else if (sel >= first + rows) first = sel - rows + 1;
+	if (first < 0) first = 0;
+	if (first > count - rows) first = count - rows;
+	if (first < 0) first = 0;
+	*start = first;
 }
 
-void renderList(int count, int start, int end, int selected)
-{
-    char num_str[12];
-    char rom_name[255];
-    char total[25];
-    char average[25];
-    char plays[25];
+static void draw_header(int show_setting) {
+	int pad = layout.pad;
+	int hardware_w = NEO_blitHardwareGroup(screen, show_setting);
+	NEO_header(screen, "TOOLS / GAME TRACKER", "GAME TRACKER",
+		screen->w - pad - hardware_w - SCALE1(12));
 
-    int num_width = 0;
-
-    const int elemHeight = SCALE1(BIG_PILL_SIZE);
-    const int thumbMargin = SCALE1(IMG_MARGIN);
-    const int textHeight = (elemHeight - thumbMargin) / 2;
-
-    int selected_row = selected - start;
-    for (int index=start,row=0; index<end; index++,row++) {
-        bool isSelected = selected_row == row;
-
-        PlayActivity *entry = play_activities->play_activity[index];
-        ROM *rom = entry->rom;
-
-        renderRoundedRectangle((SDL_Rect){
-            layout.list_display_start_x, 
-            layout.list_display_start_y + row * elemHeight, 
-            layout.list_display_size_x, 
-            elemHeight
-        }, isSelected ? RGB_WHITE : RGB_BLACK, SCALE1(24));
-
-        SDL_Surface *romImage = romImages[index];
-        if (romImage) {
-            SDL_Rect rectRomImage = {
-                layout.list_display_start_x + num_width + thumbMargin / 2 + (SCALE1(IMG_MAX_WIDTH) - romImage->w) / 2, 
-                layout.list_display_start_y + elemHeight * row + thumbMargin / 2, 
-                SCALE1(IMG_MAX_WIDTH), 
-                SCALE1(IMG_MAX_HEIGHT)
-            };
-            SDL_BlitSurface(romImage, NULL, screen, &rectRomImage);
-        }
-        else {
-            SDL_Rect rectRomImage = {
-                layout.list_display_start_x + num_width + thumbMargin / 2, 
-                layout.list_display_start_y + elemHeight * row + thumbMargin / 2, 
-                SCALE1(IMG_MAX_WIDTH), 
-                SCALE1(IMG_MAX_HEIGHT)
-            };
-
-            renderRoundedRectangle(rectRomImage, RGB_DARK_GRAY, SCALE1(18));
-
-            // TODO: no getter exposed for this right now
-            //SDL_Rect rect = asset_rects[ASSET_GAMEPAD];
-            SDL_Rect rect = (SDL_Rect){SCALE4(92,51,18,10)};
-            int x = rectRomImage.x;
-            int y = rectRomImage.y;
-            x += (SCALE1(IMG_MAX_WIDTH) - rect.w) / 2;
-            y += (SCALE1(IMG_MAX_HEIGHT) - rect.h) / 2;
-
-            GFX_blitAssetColor(ASSET_GAMEPAD, NULL, screen, &(SDL_Rect){x,y}, THEME_COLOR1_255);
-        }
-
-        cleanName(rom_name, rom->name);
-        SDL_Color textColor = COLOR_WHITE;
-        if(isSelected) {
-            //textColor = uintToColour(THEME_COLOR1);
-            textColor = COLOR_BLACK;
-        }
-        renderText(rom_name, font.medium, textColor, &(SDL_Rect){
-            layout.list_display_start_x + num_width + thumbMargin + SCALE1(IMG_MAX_WIDTH), 
-            layout.list_display_start_y + thumbMargin / 2 + elemHeight * row, 
-            layout.list_display_size_x, 
-            textHeight});
-
-        serializeTime(total, entry->play_time_total);
-        serializeTime(average, entry->play_time_average);
-        snprintf(plays, 24, "%d", entry->play_count);
-
-        const char *details[] = {"TOTAL ", total, "  AVERAGE ", average, "  # PLAYS ", plays};
-        SDL_Rect detailsRect = {
-            layout.list_display_start_x + num_width + thumbMargin + SCALE1(IMG_MAX_WIDTH), 
-            layout.list_display_start_y + thumbMargin + textHeight + elemHeight * row, 
-            layout.list_display_size_x, 
-            textHeight
-        };
-        for (int i = 0; i < 6; i++) {
-            SDL_Color detailCol = i % 2 == 0 ? COLOR_DARK_TEXT : uintToColour(THEME_COLOR2_255);
-            //SDL_Color detailCol = uintToColour(i % 2 == 0 ? THEME_COLOR3_255 : THEME_COLOR2_255);
-            //SDL_Color detailCol = i % 2 == 0 ? COLOR_DARK_TEXT : COLOR_LIGHT_TEXT;
-            detailsRect.x += renderText(details[i], font.small, detailCol, &detailsRect);
-        }
-    }
-
-    if (count>layout.items_per_page) {
-        #define SCROLL_WIDTH 24
-        #define SCROLL_HEIGHT 4
-        int ox = (screen->w - SCALE1(SCROLL_WIDTH)) / 2;
-        int oy = SCALE1((PILL_SIZE - SCROLL_HEIGHT) / 2);
-        if (start>0) 
-            GFX_blitAsset(ASSET_SCROLL_UP,   NULL, screen, &(SDL_Rect){ox, SCALE1(PADDING + PILL_SIZE)});
-        if (end<count) 
-            GFX_blitAsset(ASSET_SCROLL_DOWN, NULL, screen, &(SDL_Rect){ox, screen->h - SCALE1(PADDING + PILL_SIZE + BUTTON_SIZE) + oy});
-    }
+	const char* badge = "ALL TIME";
+	int tag_h = SCALE1(12);
+	int tag_w = NEO_tag_width(font.label, badge);
+	int header_right = pad + SCALE1(150);
+	int hardware_left = screen->w - pad - hardware_w;
+	int gap = hardware_left - header_right;
+	if (gap > tag_w + SCALE1(8)) {
+		int tag_x = header_right + (gap - tag_w) / 2;
+		int tag_y = pad + (NEO_HEADER_H - tag_h) / 2;
+		NEO_tag(screen, font.label, badge, tag_x, tag_y, tag_h,
+			NEO_color(NEO_LILAC));
+	}
 }
 
-void initLayout()
-{
-    // unscaled
-    int hw = screen->w;
-    int hh = screen->h;
+static void draw_stats(void) {
+	int pad = layout.pad;
+	int gap = layout.gap;
+	int content_w = screen->w - pad * 2;
+	int stat_w = (content_w - gap * 3) / 4;
+	SDL_Rect cards[4];
+	for (int i = 0; i < 4; i++) {
+		cards[i].x = pad + i * (stat_w + gap);
+		cards[i].y = layout.content_top;
+		cards[i].w = stat_w;
+		cards[i].h = layout.stat_h;
+	}
+	cards[3].w = screen->w - pad - cards[3].x;
 
-    // the title. just leave the default padding all around
-    layout.sub_title_x = SCALE1(PADDING);
-    layout.sub_title_y = SCALE1(PADDING);
+	int game_count = play_activities ? play_activities->count : 0;
+	int play_time_total = play_activities ? play_activities->play_time_total : 0;
+	char value[32];
 
-    // the main list.
-    // x: start inside the default padding, and align with the title pill.
-    // y: default padding, below the title pill and some additional padding to leave some breathing room (BUTTON_MARGIN).
-    layout.list_display_start_x = SCALE1(PADDING);
-    layout.list_display_start_y = SCALE1(PADDING + PILL_SIZE + BUTTON_MARGIN);
-    // x: stretch whole width inside default padding + extra margin (see above).
-    // y: stretch whole height below list_display_start_y, leaving room at the bottom for padding and button hints.
-    layout.list_display_size_x = hw - SCALE1(PADDING * 2);
-    layout.list_display_size_y = hh - SCALE1(PADDING * 2 + PILL_SIZE * 2 + BUTTON_MARGIN * 2);
+	format_playtime(play_time_total, value, sizeof(value));
+	NEO_StatCard total_card = {
+		.label = "PLAYTIME", .value = value, .caption = "having fun",
+		.accent = NEO_color(NEO_YELLOW), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[0], &total_card);
 
-    layout.list_display_rect.x = layout.list_display_start_x, 
-    layout.list_display_rect.y = layout.list_display_start_y, 
-    layout.list_display_rect.w = layout.list_display_size_x, 
-    layout.list_display_rect.h = layout.list_display_size_y;
+	snprintf(value, sizeof(value), "%d", game_count);
+	NEO_StatCard games_card = {
+		.label = "GAMES", .value = value, .caption = "played",
+		.accent = NEO_color(NEO_LILAC), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[1], &games_card);
 
-    layout.items_per_page = layout.list_display_size_y / SCALE1(BIG_PILL_SIZE);
-    layout.num_pages = (int)ceil((double)play_activities->count / (double)layout.items_per_page);
+	snprintf(value, sizeof(value), "%d", total_sessions);
+	NEO_StatCard sessions_card = {
+		.label = "SESSIONS", .value = value, .caption = "logged",
+		.accent = NEO_color(NEO_CYAN), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[2], &sessions_card);
+
+	if (total_sessions > 0) format_playtime(average_session, value, sizeof(value));
+	else snprintf(value, sizeof(value), "--");
+	NEO_StatCard average_card = {
+		.label = "AVG PLAY", .value = value, .caption = "per session",
+		.accent = NEO_color(NEO_GREEN), .progress = -1, .progress_fill = 0,
+	};
+	NEO_stat_card(screen, cards[3], &average_card);
 }
 
-int main(int argc, char *argv[])
-{
-    InitSettings();
+static void draw_game_row(int index, int state, int shake) {
+	PlayActivity* entry = play_activities->play_activity[index];
+	ROM* rom = entry ? entry->rom : NULL;
+	char raw_name[256];
+	char title[256];
+	snprintf(raw_name, sizeof(raw_name), "%s", (rom && rom->name) ? rom->name : "Unknown");
+	cleanName(title, raw_name);
 
-    PWR_setCPUSpeed(CPU_SPEED_AUTO);
+	char total[32];
+	char average[32];
+	char caption[128];
+	format_playtime(entry ? entry->play_time_total : 0, total, sizeof(total));
+	format_playtime(entry ? entry->play_time_average : 0, average, sizeof(average));
+	int plays = entry ? entry->play_count : 0;
+	snprintf(caption, sizeof(caption), "AVG %s  ·  %d PLAY%s",
+		average, plays, plays == 1 ? "" : "S");
 
-    screen = GFX_init(MODE_MAIN);
-    PAD_init();
-    PWR_init();
+	SDL_Rect row = {
+		layout.pad,
+		layout.list_top + (index - scroll) * layout.row_h + shake,
+		layout.row_w,
+		layout.row_h
+	};
+	SDL_Surface* thumb = rom_images ? rom_images[index] : NULL;
+	NEO_thumb_row(screen, row, thumb, title, total, caption, state);
+}
 
-    signal(SIGINT, sigHandler);
-    signal(SIGTERM, sigHandler);
+static void draw_list(void) {
+	int count = play_activities ? play_activities->count : 0;
+	if (count <= 0) {
+		SDL_Rect area = {
+			layout.pad,
+			layout.list_top,
+			screen->w - layout.pad * 2,
+			layout.content_bottom - layout.list_top
+		};
+		NEO_message(screen, "No play time yet", area);
+		return;
+	}
 
-    play_activities = play_activity_find_all();
-    LOG_debug("found %d roms\n", play_activities->count);
+	if (selected >= count) selected = count - 1;
+	if (selected < 0) selected = 0;
+	clamp_scroll(selected, &scroll, count, layout.visible_rows);
 
-    initLayout();
-    preloadRomImages();
-    int count = play_activities->count;
-    int selected = 0;
-    int start = 0;
-    int end = MIN(count, layout.items_per_page);
-    int visible_rows = end;
+	int end = MIN(count, scroll + layout.visible_rows);
+	int shake = NEO_shake_offset(&list_shake);
 
-    int dirty = 1;
-    int show_setting = 0;
-    while (!quit)
-    {
-        GFX_startFrame();
-        PAD_poll();
+	for (int index = scroll; index < end; index++) {
+		if (index == selected) continue;
+		draw_game_row(index, NEO_ROW_NORMAL, 0);
+	}
+	if (selected >= scroll && selected < end) {
+		draw_game_row(selected, NEO_ROW_SELECTED, shake);
+	}
 
-        // This might be too harsh, but ignore all combos with MENU (most likely a shortcut for someone else)
-        if (PAD_justPressed(BTN_MENU))
-        {
-            // ?
-        }
-        else {
-            if (PAD_justRepeated(BTN_UP))
-            {
-                selected -= 1;
-                if (selected<0) {
-                    selected = count - 1;
-                    start = MAX(0,count - layout.items_per_page);
-                    end = count;
-                }
-                else if (selected<start) {
-                    start -= 1;
-                    end -= 1;
-                }
-                dirty = 1;
-            }
-            else if (PAD_justRepeated(BTN_DOWN))
-            {
-                selected += 1;
-                if (selected>=count) {
-                    selected = 0;
-                    start = 0;
-                    end = visible_rows;
-                }
-                else if (selected>=end) {
-                    start += 1;
-                    end += 1;
-                }
-                dirty = 1;
-            }
-            else if (PAD_justPressed(BTN_B))
-            {
-                quit = 1;
-            }
-        }
+	SDL_Rect sb = {
+		screen->w - layout.pad - layout.scroll_w,
+		layout.list_top,
+		layout.scroll_w,
+		layout.visible_rows * layout.row_h
+	};
+	NEO_scrollbar(screen, sb, scroll, layout.visible_rows, count);
+}
 
-        PWR_update(&dirty, &show_setting, NULL, NULL);
+static void draw_screen(int show_setting) {
+	NEO_fill(screen, (SDL_Rect){0, 0, screen->w, screen->h}, NEO_color(NEO_BG));
+	draw_header(show_setting);
+	draw_stats();
+	draw_list();
 
-        if (dirty) {
-            GFX_clear(screen);
+	if (show_setting) NEO_blitHardwareHints(screen, show_setting);
+	NEO_blitButtonGroup((char*[]){"B", "BACK", NULL}, 1, screen, 1);
+}
 
-            // title pill
-            {
-                int max_width = screen->w - SCALE1(PADDING * 2);
-                if(screen->w >= SCALE1(320)) {
-                    int ow = GFX_blitHardwareGroup(screen, show_setting);
-                    max_width = screen->w - SCALE1(PADDING * 2) - ow;
-                }
+int main(int argc, char* argv[]) {
+	(void)argc;
+	(void)argv;
+	InitSettings();
+	PWR_setCPUSpeed(CPU_SPEED_AUTO);
 
-                int play_time_total = play_activities->play_time_total;
-                char play_time_total_formatted[255];
-                serializeTime(play_time_total_formatted, play_time_total);
-                char display_name[256];
-                sprintf(display_name, "Time spent having fun: %s", play_time_total_formatted);
+	GFX_UI_NEO = 1;
+	screen = GFX_init(MODE_MAIN);
+	GFX_setClearColor(NEO_color(NEO_BG));
+	PAD_init();
+	PWR_init();
 
-                char title[256];
-                int text_width = GFX_truncateText(font.large, display_name, title, max_width, SCALE1(BUTTON_PADDING * 2));
-                max_width = MIN(max_width, text_width);
+	signal(SIGINT, sigHandler);
+	signal(SIGTERM, sigHandler);
 
-                SDL_Surface *text;
-                text = TTF_RenderUTF8_Blended(font.large, title, COLOR_WHITE);
-                GFX_blitPill(ASSET_BLACK_PILL, screen, &(SDL_Rect){SCALE1(PADDING), SCALE1(PADDING), max_width, SCALE1(PILL_SIZE)});
-                SDL_BlitSurface(text, &(SDL_Rect){0, 0, max_width - SCALE1(BUTTON_PADDING * 2), text->h}, screen, &(SDL_Rect){SCALE1(PADDING + BUTTON_PADDING), SCALE1(PADDING + 4)});
-                SDL_FreeSurface(text);
-            }
+	play_activities = play_activity_find_all();
+	LOG_debug("found %d roms\n", play_activities ? play_activities->count : 0);
 
-            renderList(count, start, end, selected);
+	initLayout();
+	computeSummary();
+	preloadRomImages();
 
-            if (show_setting)
-                GFX_blitHardwareHints(screen, show_setting);
-            else
-                GFX_blitButtonGroup((char *[]){"U/D", "SCROLL", NULL}, 0, screen, 0);
+	int dirty = 1;
+	int show_setting = 0;
+	while (!quit) {
+		GFX_startFrame();
+		PAD_poll();
 
-            GFX_blitButtonGroup((char *[]){"B", "BACK", NULL}, 1, screen, 1);
+		if (PAD_justPressed(BTN_MENU)) {
+			// Reserve MENU combos for the system/launcher.
+		}
+		else if (play_activities && play_activities->count > 0 &&
+				PAD_justRepeated(BTN_UP)) {
+			if (move_selection(&selected, play_activities->count, -1, PAD_justPressed(BTN_UP))) {
+				start_list_shake(-1);
+				dirty = 1;
+			}
+		}
+		else if (play_activities && play_activities->count > 0 &&
+				PAD_justRepeated(BTN_DOWN)) {
+			if (move_selection(&selected, play_activities->count, 1, PAD_justPressed(BTN_DOWN))) {
+				start_list_shake(1);
+				dirty = 1;
+			}
+		}
+		else if (PAD_justPressed(BTN_B)) {
+			quit = true;
+		}
 
-            GFX_flip(screen);
-            dirty = 0;
-        }
-        else
-            GFX_sync();
-    }
+		PWR_update(&dirty, &show_setting, NULL, NULL);
 
-    freeRomImages();
-    free_play_activities(play_activities);
+		if (dirty || NEO_shake_active(&list_shake)) {
+			draw_screen(show_setting);
+			GFX_flip(screen);
+			dirty = 0;
+		}
+		else {
+			GFX_sync();
+		}
+	}
 
-    QuitSettings();
-    PWR_quit();
-    PAD_quit();
-    GFX_quit();
+	freeRomImages();
+	if (play_activities) free_play_activities(play_activities);
 
-    return EXIT_SUCCESS;
+	QuitSettings();
+	PWR_quit();
+	PAD_quit();
+	GFX_quit();
+	return EXIT_SUCCESS;
 }
