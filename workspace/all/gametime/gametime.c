@@ -83,7 +83,7 @@ static SDL_Surface* loadRomImage(const char* image_path) {
 		return NULL;
 	}
 	SDL_FillRect(dst, NULL, SDL_MapRGBA(dst->format, 0, 0, 0, 0));
-	SDL_Rect imgRect = GFX_blitScaled(GFX_SCALE_FILL, img, dst);
+	SDL_Rect imgRect = GFX_blitScaled(GFX_SCALE_FIT, img, dst);
 	int radius = SCALE1(4);
 	if (radius > size / 2) radius = size / 2;
 	GFX_ApplyRoundedCorners(dst, &imgRect, radius);
@@ -191,19 +191,6 @@ static void draw_header(int show_setting) {
 	int hardware_w = NEO_blitHardwareGroup(screen, show_setting);
 	NEO_header(screen, "TOOLS / GAME TRACKER", "GAME TRACKER",
 		screen->w - pad - hardware_w - SCALE1(12));
-
-	const char* badge = "ALL TIME";
-	int tag_h = SCALE1(12);
-	int tag_w = NEO_tag_width(font.label, badge);
-	int header_right = pad + SCALE1(150);
-	int hardware_left = screen->w - pad - hardware_w;
-	int gap = hardware_left - header_right;
-	if (gap > tag_w + SCALE1(8)) {
-		int tag_x = header_right + (gap - tag_w) / 2;
-		int tag_y = pad + (NEO_HEADER_H - tag_h) / 2;
-		NEO_tag(screen, font.label, badge, tag_x, tag_y, tag_h,
-			NEO_color(NEO_LILAC));
-	}
 }
 
 static void draw_stats(void) {
@@ -226,7 +213,7 @@ static void draw_stats(void) {
 
 	format_playtime(play_time_total, value, sizeof(value));
 	NEO_StatCard total_card = {
-		.label = "PLAYTIME", .value = value, .caption = "having fun",
+		.label = "PLAYTIME", .value = value, .caption = "total time",
 		.accent = NEO_color(NEO_YELLOW), .progress = -1, .progress_fill = 0,
 	};
 	NEO_stat_card(screen, cards[0], &total_card);

@@ -1851,6 +1851,7 @@ void GFX_ApplyRoundedCorners(SDL_Surface *surface, SDL_Rect *rect, int radius)
 
 	Uint32 transparent_black = SDL_MapRGBA(fmt, 0, 0, 0, 0); // Fully transparent black
 
+	const int pitch = surface->pitch / 4;
 	const int xBeg = target.x;
 	const int xEnd = target.x + target.w;
 	const int yBeg = target.y;
@@ -1865,7 +1866,7 @@ void GFX_ApplyRoundedCorners(SDL_Surface *surface, SDL_Rect *rect, int radius)
 																					: 0;
 			if (dx * dx + dy * dy > radius * radius)
 			{
-				pixels[y * target.w + x] = transparent_black; // Set to fully transparent black
+				pixels[y * pitch + x] = transparent_black; // Set to fully transparent black
 			}
 		}
 	}

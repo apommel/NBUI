@@ -18,6 +18,11 @@ the physical-media scans the launcher uses for its floating 3D artwork.
 - Calls `jeuInfos.php` and stores a normalized metadata sidecar.
 - Downloads the `support-2D` media: the 2D cartridge label or disc scan.
   Multi-disc games get one image per disc.
+- Downloads the best-region `box-2D` front cover as `<rom-name>.png` (or
+  `.jpg` when ScreenScraper only provides JPEG), which Game Tracker uses for
+  its game-row thumbnails.
+- Uses metadata schema version 2; existing schema 1 sidecars are re-scraped
+  once on the next run so they pick up box art.
 - Never stores raw ScreenScraper responses. They contain the API credentials
   in `commandRequested` and in media URLs.
 
@@ -28,6 +33,7 @@ For `Roms/Game Boy Advance (GBA)/Metroid Fusion (USA).gba`:
 ```text
 Roms/Game Boy Advance (GBA)/.media/Metroid Fusion (USA).json
 Roms/Game Boy Advance (GBA)/.media/Metroid Fusion (USA).support.png
+Roms/Game Boy Advance (GBA)/.media/Metroid Fusion (USA).png
 ```
 
 Multi-disc example:
@@ -153,8 +159,8 @@ Credentials for the current device are at
 
 ## Limitations / next steps
 
-- Only `support-2D` is downloaded. Box art, screenshots, wheels and manuals are
-  not fetched yet.
+- Only `support-2D` and `box-2D` are downloaded. Screenshots, wheels, 3D boxes
+  and manuals are not fetched yet.
 - The system table covers the bundled NextUI systems and common suffixes.
   Unknown folders are skipped; add their suffix to `system_suffixes` in
   `scraper.c`.
