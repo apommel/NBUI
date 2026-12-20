@@ -348,28 +348,29 @@ int main(int argc , char* argv[]) {
 
 		hdmimon();
 	}
-	int cw, ch;
-	unsigned char* pixels = GFX_GL_screenCapture(&cw, &ch);
+	// The pause menu may already have saved the displayed menu frame before
+	// teardown; only capture the GL frame if no return frame exists yet.
+	if (!return_to_launcher || access("/tmp/nextui_return.raw", F_OK) != 0) {
+		int cw, ch;
+		unsigned char* pixels = GFX_GL_screenCapture(&cw, &ch);
 
-	renderer.dst = pixels;
-	SDL_Surface* rawSurface = SDL_CreateRGBSurfaceWithFormatFrom(
-		pixels, cw, ch, 32, cw * 4, SDL_PIXELFORMAT_ABGR8888
-	);
-	SDL_Surface* converted = SDL_ConvertSurfaceFormat(rawSurface, screen->format->format, 0);
-	SDL_FreeSurface(rawSurface);
-	free(pixels);
-	if (return_to_launcher) {
-		// The pause menu may already have saved the gameplay frame before
-		// clearing the screen; only capture the GL frame if it did not.
-		if (access("/tmp/nextui_return.raw", F_OK) != 0 &&
-				converted && PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
-			GFX_markQuitFrameSaved();
+		renderer.dst = pixels;
+		SDL_Surface* rawSurface = SDL_CreateRGBSurfaceWithFormatFrom(
+			pixels, cw, ch, 32, cw * 4, SDL_PIXELFORMAT_ABGR8888
+		);
+		SDL_Surface* converted = SDL_ConvertSurfaceFormat(rawSurface, screen->format->format, 0);
+		SDL_FreeSurface(rawSurface);
+		free(pixels);
+		if (return_to_launcher) {
+			if (converted && PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
+				GFX_markQuitFrameSaved();
+		}
+		else {
+			screen = converted;
+			GFX_animateSurfaceOpacity(converted, 0, 0, cw, ch, 255, 0, CFG_getMenuTransitions() ? 200 : 20, 1);
+		}
+		SDL_FreeSurface(converted);
 	}
-	else {
-		screen = converted;
-		GFX_animateSurfaceOpacity(converted, 0, 0, cw, ch, 255, 0, CFG_getMenuTransitions() ? 200 : 20, 1);
-	}
-	SDL_FreeSurface(converted); 
 	
 	Video_cleanup();
 

@@ -154,35 +154,37 @@ and graphs stay readable.
   the Brick this cuts first-frame latency from roughly 170-290ms to 30-60ms.
   The selection pill is baked into the incoming page before composition, so it
   travels with the page instead of sitting at its final screen position.
-- Launching a game or tool plays the same GPU spring camera pan in NextUI:
-  the home page slides left while a Neo launch card enters from the right with
-  the item name, kind/meta tags, an accent panel holding the floating 3D media
-  (or a tool monogram) and a `STARTING...` chip. The app/emulator only starts
-  after the pan completes, and the card stays on screen while it initialises.
+- Launching a game or tool stays on the current screen and shows a shared
+  Neo popup over a dimmed backdrop: a paper card with the `GAME`/`TOOL` tag and
+  `Booting...`, popped in with the standard `NEO_pop_blit` scale/fade. The
+  snapshot includes the current page, selection pill and floating 3D cart, and
+  stays on screen while the app initialises.
 - On return, the launched app/emulator saves its last frame to
   `/tmp/nextui_return.raw` before quitting (the shared `GFX_quit` path captures
-  tools automatically; minarch saves the gameplay frame captured when its pause
-  menu opened) and the wrapper exports `NEXTUI_LAUNCHED` around the launch
-  command. NextUI then pans its fresh home page in from the left over that
-  saved frame instead of fading through black; if an app cannot save a frame,
-  the saved launch card is used as the fallback. `Menu transitions` controls
-  both directions; with transitions off launches keep the original direct
-  handoff.
+  tools automatically; minarch keeps its pause menu visible and saves that
+  menu frame when quitting from it, avoiding any gameplay flash) and the
+  wrapper exports `NEXTUI_LAUNCHED` around the launch command. NextUI then
+  pans its fresh home page in from the left over that saved frame instead of
+  fading through black; if an app cannot save a frame, the saved launch popup
+  frame is used as the fallback. `Menu transitions` controls both directions;
+  with transitions off launches keep the original direct handoff.
 - On the Brick, creating an SDL window takes over the panel and blanks it, so
   the shared video init preloads the saved launch/return frame before window
   creation and writes it straight to `/dev/fb0` as soon as the window exists.
   The preserved frame remains visible while the renderer, GL context and app
-  state initialise, until the app presents its first real frame. Minarch also
-  repaints its saved gameplay frame instead of clearing to black when quitting
-  from the pause menu.
+  state initialise, until the app presents its first real frame.
 - When the launched app presents its first real frame, the shared video layer
-  plays the forward half of the same spring pan: the launch card slides out to
-  the left while the app's first frame enters from the right. SDL apps compose
-  their first frame from the normal layers; Minarch renders its first GL output
-  into an offscreen framebuffer so the reveal transition owns the first visible
-  frame instead of flashing the game frame (or a black clear) first. The same
-  `Menu transitions` duration applies; with transitions off no card or reveal
-  is used.
+  plays the forward half of the same spring pan: the current screen with its
+  `Booting...` popup slides out to the left while the app's first frame enters
+  from the right. SDL apps compose their first frame from the normal layers;
+  Minarch renders its first GL output into an offscreen framebuffer so the
+  reveal transition owns the first visible frame instead of flashing the game
+  frame (or a black clear) first. The same `Menu transitions` duration applies;
+  with transitions off no popup or reveal is used.
+- Tools remember where they were launched from and return there instead of
+  falling back to the systems list: a tool launched from the Tools list
+  restores that list and its selected pak; one launched from Quick Menu
+  restores Quick Menu with its row/column and the list underneath.
 - Game-switcher art keeps its short slide/fade transition.
 - No blur passes, no per-frame scaled surfaces; only opaque rects, rounded
   scanline fills, hard shadows and cached icons.

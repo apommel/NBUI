@@ -2121,21 +2121,14 @@ void Menu_loop(void) {
 	Menu_freeBackdrop();
 	PAD_reset();
 
-	// The captured gameplay bitmap is the frame we want to come back to.
-	// Save and show it instead of clearing to black when quitting to NextUI.
+	// Keep the pause menu itself as the outgoing gameplay frame when quitting.
+	// Saving the menu frame avoids repainting gameplay over it (and the
+	// teardown clear that used to flash the menu/game layers).
 	int preserve_return = quit && getenv("NEXTUI_LAUNCHED") &&
 		CFG_getMenuTransitions() != TRANSITION_OFF;
-	if (preserve_return && menu.bitmap) {
-		if (PLAT_saveFrameFile("/tmp/nextui_return.raw", menu.bitmap))
+	if (preserve_return && screen) {
+		if (PLAT_saveFrameFile("/tmp/nextui_return.raw", screen))
 			GFX_markQuitFrameSaved();
-		if (screen && menu.bitmap->w == screen->w && menu.bitmap->h == screen->h) {
-			GFX_clearLayers(LAYER_ALL);
-			SDL_BlitSurface(menu.bitmap, NULL, screen, NULL);
-			GFX_flip(screen);
-		}
-		else {
-			GFX_clearAll();
-		}
 	}
 	else {
 		GFX_clearAll();
