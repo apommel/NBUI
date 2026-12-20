@@ -175,6 +175,14 @@ and graphs stay readable.
   state initialise, until the app presents its first real frame. Minarch also
   repaints its saved gameplay frame instead of clearing to black when quitting
   from the pause menu.
+- When the launched app presents its first real frame, the shared video layer
+  plays the forward half of the same spring pan: the launch card slides out to
+  the left while the app's first frame enters from the right. SDL apps compose
+  their first frame from the normal layers; Minarch renders its first GL output
+  into an offscreen framebuffer so the reveal transition owns the first visible
+  frame instead of flashing the game frame (or a black clear) first. The same
+  `Menu transitions` duration applies; with transitions off no card or reveal
+  is used.
 - Game-switcher art keeps its short slide/fade transition.
 - No blur passes, no per-frame scaled surfaces; only opaque rects, rounded
   scanline fills, hard shadows and cached icons.
