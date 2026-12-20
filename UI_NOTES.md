@@ -60,8 +60,10 @@ launcher.
   shadow, on transparent or `#181A21` backgrounds.
 - Shipped as the 440x192 transparent `skeleton/SYSTEM/res/logo.png` (and the
   platform `install/logo.png` copies used by `show2`), the updated
-  `Bootlogo.pak` NextUI presets (`bootlogo_minui_next.bmp` / `MinUI Next.bmp`),
-  and the H700 boot-shim `fbsplash` rendering.
+  `Bootlogo.pak` NextUI presets (`bootlogo.bmp` / `bootlogo_minui_next.bmp` /
+  `MinUI Next.bmp`) at full screen resolution (`1024x768` Brick, `1280x720`
+  Smart Pro, H700 panel resolution) on `#181A21`, and the H700 boot-shim
+  `fbsplash` rendering.
 - The tg5040/tg5050 installer refreshes `/mnt/boot/bootlogo.bmp` from the
   updated default preset during updates only when it still contains the old
   shipped NextUI logo, so user-selected custom boot logos are preserved.
