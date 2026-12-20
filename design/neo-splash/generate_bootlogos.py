@@ -3,7 +3,7 @@
 
 The Brick / Smart Pro bootloader displays the boot BMP at its native size
 centered on a black screen. To keep the whole panel on the dark Neo canvas
-(#181A21), each preset must be a full-screen BMP at the panel resolution.
+(#161B23), each preset must be a full-screen BMP at the panel resolution.
 The upstream NextUI logo instead used a small 216x235 BMP with a black
 background, which needed no resolution-specific art but could not show a
 different background colour around it.
@@ -20,7 +20,7 @@ import pathlib
 import subprocess
 import sys
 
-BG = "#181A21"
+BG = "#161B23"
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_LOGO = ROOT / "skeleton/SYSTEM/res/logo.png"
 

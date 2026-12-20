@@ -58,20 +58,20 @@ launcher.
 
 - Boot and install/update screens stay dark regardless of the Light/Dark
   setting. The core NBUI logo uses the dark-mode Neo roles: `NBUI` on one line
-  in Space Grotesk Bold (`#15161A`) inside a rounded yellow selected-row card
-  (`#F2D05A`) with an off-white ink border (`#ECEEF2`) and an offset black hard
-  shadow, on transparent or `#181A21` backgrounds.
+  in Space Grotesk Bold (`#13110E`) inside a rounded yellow selected-row card
+  (`#F1CC63`) with an off-white ink border (`#EDEDE9`) and an offset black hard
+  shadow, on transparent or `#161B23` backgrounds.
 - Shipped as the 440x192 transparent `skeleton/SYSTEM/res/logo.png` (and the
   platform `install/logo.png` copies used by `show2`), the updated
   `Bootlogo.pak` NextUI presets (`bootlogo.bmp` / `bootlogo_minui_next.bmp` /
   `MinUI Next.bmp`) at full screen resolution (`1024x768` Brick, `1280x720`
-  Smart Pro, H700 panel resolution) on `#181A21`, and the H700 boot-shim
+  Smart Pro, H700 panel resolution) on `#161B23`, and the H700 boot-shim
   `fbsplash` rendering.
 - The tg5040/tg5050 installer refreshes `/mnt/boot/bootlogo.bmp` from the
   updated default preset during updates only when it still contains the old
   shipped NextUI logo, so user-selected custom boot logos are preserved.
 - `show2` uses the embedded Space Grotesk Bold font and always-dark Neo palette
-  (`#181A21` background, `#ECEEF2` text). Its indeterminate install/update bar
+  (`#161B23` background, `#EDEDE9` text). Its indeterminate install/update bar
   matches the shared `NEO_progress` card style and uses ease-out cubic
   sweeps that start fast and slow into each side. Install/update FIFO messages
   report the current stage (`Preparing files...`, `Extracting NBUI files...`,

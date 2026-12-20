@@ -469,7 +469,7 @@ SDL_Surface *GFX_init(int mode)
 	// by default, we will clear with whatever background color the user prefers
 	// if MODE_MENU /e.g. minarch, clear with default black)
 	if(mode == MODE_MAIN)
-		GFX_setClearColor(GFX_UI_NEO ? 0xfff2ebddU : 0xff000000U);
+		GFX_setClearColor(GFX_UI_NEO ? 0xfff4eddeU : 0xff000000U);
 
 	// We always have to symlink, does not depend on NTP being enabled
 	PLAT_initTimezones();

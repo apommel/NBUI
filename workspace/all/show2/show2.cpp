@@ -7,9 +7,9 @@
  *   3. Daemon mode for runtime updates via FIFO
  *
  * Usage (defaults are the always-dark Neo palette):
- *   show2.elf --mode=simple --image=<path> [--bgcolor=0x181A21]
- *   show2.elf --mode=progress --image=<path> [--bgcolor=0x181A21] [--fontcolor=0xECEEF2] [--text="message"] [--progress=0]
- *   show2.elf --mode=daemon --image=<path> [--bgcolor=0x181A21] [--fontcolor=0xECEEF2] [--text="message"]
+ *   show2.elf --mode=simple --image=<path> [--bgcolor=0x161B23]
+ *   show2.elf --mode=progress --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9] [--text="message"] [--progress=0]
+ *   show2.elf --mode=daemon --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9] [--text="message"]
  * 
  * Daemon mode FIFO commands (/tmp/show2.fifo):
  *   TEXT:message
@@ -41,9 +41,9 @@ constexpr int PROGRESS_BAR_WIDTH = 400;
 constexpr int FPS = 60;
 
 // Dark-mode Neo palette used by the always-dark boot/install screens.
-constexpr uint32_t NEO_DARK_BG = 0x181A21;
-constexpr uint32_t NEO_DARK_INK = 0xECEEF2;
-constexpr uint32_t NEO_DARK_YELLOW = 0xF2D05A;
+constexpr uint32_t NEO_DARK_BG = 0x161B23;
+constexpr uint32_t NEO_DARK_INK = 0xEDEDE9;
+constexpr uint32_t NEO_DARK_YELLOW = 0xF1CC63;
 
 enum class DisplayMode {
     Simple,
@@ -431,8 +431,8 @@ private:
         if (y + bar_h + shadow > screen->h) y = screen->h - bar_h - shadow;
 
         uint32_t shadow_color = SDL_MapRGB(screen->format, 0x00, 0x00, 0x00);
-        uint32_t border_color = SDL_MapRGB(screen->format, 0xEC, 0xEE, 0xF2);
-        uint32_t track_color = SDL_MapRGB(screen->format, 0x18, 0x1A, 0x21);
+        uint32_t border_color = SDL_MapRGB(screen->format, 0xED, 0xED, 0xE9);
+        uint32_t track_color = SDL_MapRGB(screen->format, 0x16, 0x1B, 0x23);
         uint32_t fill_color = SDL_MapRGB(screen->format,
                                          (NEO_DARK_YELLOW >> 16) & 0xFF,
                                          (NEO_DARK_YELLOW >> 8) & 0xFF,
@@ -550,13 +550,13 @@ std::map<std::string, std::string> parseArguments(int argc, char* argv[]) {
 
 void printUsage() {
     std::cout << "Usage:\n";
-    std::cout << "  Simple mode:   show2.elf --mode=simple --image=<path> [--bgcolor=0x181A21] [--fontcolor=0xECEEF2]\n";
+    std::cout << "  Simple mode:   show2.elf --mode=simple --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9]\n";
     std::cout << "                 [--text=\"message\"] [--texty=80] [--progressy=90]\n";
     std::cout << "                 [--logoheight=N] [--fontsize=24] [--timeout=N]\n";
-    std::cout << "  Progress mode: show2.elf --mode=progress --image=<path> [--bgcolor=0x181A21] [--fontcolor=0xECEEF2]\n";
+    std::cout << "  Progress mode: show2.elf --mode=progress --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9]\n";
     std::cout << "                 [--text=\"message\"] [--progress=0] [--texty=80] [--progressy=90]\n";
     std::cout << "                 [--logoheight=N] [--fontsize=24] [--timeout=N]\n";
-    std::cout << "  Daemon mode:   show2.elf --mode=daemon --image=<path> [--bgcolor=0x181A21] [--fontcolor=0xECEEF2]\n";
+    std::cout << "  Daemon mode:   show2.elf --mode=daemon --image=<path> [--bgcolor=0x161B23] [--fontcolor=0xEDEDE9]\n";
     std::cout << "                 [--text=\"message\"] [--texty=80] [--progressy=90] [--logoheight=N] [--fontsize=24]\n";
     std::cout << "\n";
     std::cout << "Position parameters (texty, progressy) are percentages of screen height (0-100)\n";

@@ -2260,9 +2260,9 @@ static void Neo_media_draw_cart(SDL_Surface* art, const char* tag) {
 	(void)tag;
 	const uint32_t shell = 0x3f434dff;
 	const uint32_t bevel = 0x50555fff;
-	const uint32_t ink = 0x15161aff;
-	const uint32_t paper = 0xf4efe2ff;
-	const uint32_t yellow = 0xf2d05aff;
+	const uint32_t ink = 0x13110eff;
+	const uint32_t paper = 0xf4eddeff;
+	const uint32_t yellow = 0xf1cc63ff;
 
 	NEO_round_fill(art, (SDL_Rect){6, 6, 388, 238}, 22, shell);
 	NEO_round_fill(art, (SDL_Rect){12, 10, 376, 32}, 15, bevel);
@@ -2286,11 +2286,11 @@ static void Neo_media_draw_cart(SDL_Surface* art, const char* tag) {
 }
 
 static void Neo_media_draw_disc(SDL_Surface* art, const char* tag, int umd) {
-	const uint32_t ink = 0x15161aff;
-	const uint32_t paper = 0xf4efe2ff;
+	const uint32_t ink = 0x13110eff;
+	const uint32_t paper = 0xf4eddeff;
 	const uint32_t silver = 0xd8d4c8ff;
 	const uint32_t silver_light = 0xebe7dbff;
-	const uint32_t accent = umd ? 0x6fa8dcff : 0xf2d05aff;
+	const uint32_t accent = umd ? 0x6fa8dcff : 0xf1cc63ff;
 	const char* label = tag && tag[0] ? tag : (umd ? "UMD" : "DISC");
 
 	NEO_round_fill(art, (SDL_Rect){16, 16, 568, 568}, 284, silver);
@@ -2308,8 +2308,8 @@ static void Neo_media_draw_disc(SDL_Surface* art, const char* tag, int umd) {
 }
 
 static void Neo_media_draw_floppy(SDL_Surface* art, const char* tag) {
-	const uint32_t ink = 0x15161aff;
-	const uint32_t paper = 0xf4efe2ff;
+	const uint32_t ink = 0x13110eff;
+	const uint32_t paper = 0xf4eddeff;
 	const uint32_t silver = 0xc9c6bdff;
 	const uint32_t body = 0x30343dff;
 
@@ -2327,8 +2327,8 @@ static void Neo_media_draw_floppy(SDL_Surface* art, const char* tag) {
 }
 
 static void Neo_media_draw_cassette(SDL_Surface* art, const char* tag) {
-	const uint32_t ink = 0x15161aff;
-	const uint32_t paper = 0xf4efe2ff;
+	const uint32_t ink = 0x13110eff;
+	const uint32_t paper = 0xf4eddeff;
 	const uint32_t body = 0x30343dff;
 	const uint32_t bevel = 0x40454fff;
 
@@ -2347,8 +2347,8 @@ static void Neo_media_draw_cassette(SDL_Surface* art, const char* tag) {
 }
 
 static void Neo_media_draw_card(SDL_Surface* art, const char* tag) {
-	const uint32_t ink = 0x15161aff;
-	const uint32_t paper = 0xf4efe2ff;
+	const uint32_t ink = 0x13110eff;
+	const uint32_t paper = 0xf4eddeff;
 	const uint32_t body = 0x50555fff;
 
 	NEO_round_fill(art, (SDL_Rect){10, 10, 440, 300}, 18, body);

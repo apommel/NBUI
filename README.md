@@ -40,13 +40,13 @@ For a more extensive device library, check out [MinUI](https://github.com/shauni
 
 ## Screenshots
 
-| Home (Light) | Home (Dark) |
+| Game Boy Advance (Light) | Game Boy Advance (Dark) |
 | :-: | :-: |
-| <img src="screenshots/neo/device.png" alt="NBUI home screen in light mode" width="420"> | <img src="screenshots/neo/dark-home.png" alt="NBUI home screen in dark mode" width="420"> |
-| **Game Library** | **Game Switcher** |
-| <img src="screenshots/neo/cart3d-light.png" alt="NBUI game library with floating 3D cartridge" width="420"> | <img src="screenshots/neo/switcher.png" alt="NBUI game switcher" width="420"> |
-| **In-Game Pause Menu** | **Pak Store** |
-| <img src="screenshots/neo/pause.png" alt="NBUI in-game pause menu" width="420"> | <img src="screenshots/neo/pakstore.png" alt="NBUI Pak Store" width="420"> |
+| <img src="screenshots/neo/cart3d-light.png" alt="NBUI Game Boy Advance game list in light mode" width="420"> | <img src="screenshots/neo/cart3d-dark.png" alt="NBUI Game Boy Advance game list in dark mode" width="420"> |
+| **Game Tracker (Light)** | **Game Tracker (Dark)** |
+| <img src="screenshots/neo/gametracker-light.png" alt="NBUI Game Tracker in light mode" width="420"> | <img src="screenshots/neo/gametracker-dark.png" alt="NBUI Game Tracker in dark mode" width="420"> |
+| **Quick Menu (Light)** | **Quick Menu (Dark)** |
+| <img src="screenshots/neo/quick.png" alt="NBUI quick menu in light mode" width="420"> | <img src="screenshots/neo/dark-quick.png" alt="NBUI quick menu in dark mode" width="420"> |
 
 ## License
 

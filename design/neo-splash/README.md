@@ -4,8 +4,8 @@ Vector source and PNG render for the Neo-style startup/update logo, plus
 earlier layout previews for the boot/splash and update/install screens.
 
 Dark-mode Neo palette (boot and install screens are always dark):
-background `#181A21`, paper `#232630`, ink `#ECEEF2`, accent ink `#15161A`,
-yellow `#F2D05A`, black shadow `#000000`.
+background `#161B23`, paper `#202430`, ink `#EDEDE9`, accent ink `#13110E`,
+yellow `#F1CC63`, black shadow `#000000`.
 
 - `nbui-logo.png` (440x192 RGBA, transparent) — horizontal `NBUI` wordmark
   inside a rounded selected-row card with ink border and hard shadow.
@@ -23,7 +23,7 @@ The TrimUI bootloader displays `bootlogo.bmp` at its native size centered on
 a black screen. The older NextUI boot logos were small `216x235` / `216x300`
 BMPs with black backgrounds, so they needed no resolution-specific art but
 could not show a non-black background around the logo. The NBUI boot logos
-are full-screen 24-bit BMPs on `#181A21`, generated for each panel resolution
+are full-screen 24-bit BMPs on `#161B23`, generated for each panel resolution
 (Brick `1024x768`, Smart Pro `1280x720`, H700 sizes under
 `skeleton/EXTRAS/Tools/h700/Bootlogo.pak/*/`).
 
