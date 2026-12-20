@@ -497,24 +497,17 @@ static int restore_start = 0;
 static int restore_end = 0;
 static int startgame = 0;
 
-// Launch/return transition state. Launching shows a dimmed "Booting..." popup
-// over the current screen while the app starts; its frame is saved so the app
-// can hand off from that screen to its first frame and back to home.
-enum {
-	NEO_LAUNCH_GAME = 0,
-	NEO_LAUNCH_TOOL = 1,
-};
+// Launch transition state. Launching shows a bottom "BOOTING..." toast over
+// the current screen while the app starts; its frame is saved so the app can
+// hand off from that screen to its first frame and back to home.
 static int neo_launch_pending = 0;
 static int neo_launch_keep_frame = 0;
-static int neo_launch_info_set = 0;
 static int neo_launch_ui_ready = 0;
-static int neo_launch_kind = NEO_LAUNCH_GAME;
 static char neo_launch_cmd[1024] = "";
 static SDL_Surface* neo_startup_return_surface = NULL;
 static SDL_Surface* neo_startup_launch_surface = NULL;
 static int neo_startup_return_pending = 0;
 
-#define NEO_POP_MS 220
 #define RETURN_VIEW_PATH "/tmp/nextui_return_view"
 
 // Snapshot of where the user is when a launch starts, so tools can return to
@@ -1133,21 +1126,6 @@ static Array* getEntries(char* path){
 
 ///////////////////////////////////////
 
-static void Neo_launch_set_info(int kind) {
-	neo_launch_kind = kind;
-	neo_launch_info_set = 1;
-}
-
-static void Neo_launch_begin_entry(Entry* self) {
-	if (!self) return;
-	if (self->type == ENTRY_ROM) {
-		Neo_launch_set_info(NEO_LAUNCH_GAME);
-	}
-	else if (self->type == ENTRY_PAK) {
-		Neo_launch_set_info(NEO_LAUNCH_TOOL);
-	}
-}
-
 static void saveToolReturnView(void) {
 	if (!top) return;
 	char mode = neo_ui_screen == SCREEN_QUICKMENU ? 'Q' : 'L';
@@ -1198,7 +1176,6 @@ static void queueNext(char* cmd) {
 	}
 	snprintf(neo_launch_cmd, sizeof(neo_launch_cmd), "%s", cmd);
 	neo_launch_pending = 1;
-	neo_launch_info_set = 0;
 }
 
 // based on https://stackoverflow.com/a/31775567/145965
@@ -1335,9 +1312,6 @@ static void openPak(char* path) {
 	// if (prefixMatch(ROMS_PATH, path)) {
 	// 	addRecent(path);
 	// }
-	if (!neo_launch_info_set) {
-		Neo_launch_set_info(NEO_LAUNCH_TOOL);
-	}
 	saveToolReturnView();
 	if (top && top->entries->count > 0) {
 		Entry* entry = top->entries->items[top->selected];
@@ -1378,9 +1352,6 @@ static int runFnAction(int index) {
 		saveLast(entry->path);
 	}
 
-	if (!neo_launch_info_set) {
-		Neo_launch_set_info(NEO_LAUNCH_TOOL);
-	}
 	char cmd[256];
 	// NOTE: escapeSingleQuotes() modifies pak_path in place
 	snprintf(cmd, sizeof(cmd), "'%s/launch.sh'", escapeSingleQuotes(pak_path));
@@ -1390,9 +1361,6 @@ static int runFnAction(int index) {
 static void openRom(char* path, char* last) {
 	LOG_info("openRom(%s,%s)\n", path, last);
 	unlink(RETURN_VIEW_PATH);
-	if (!neo_launch_info_set) {
-		Neo_launch_set_info(NEO_LAUNCH_GAME);
-	}
 
 	char sd_path[256];
 	strcpy(sd_path, path);
@@ -1663,8 +1631,6 @@ static void toggleQuick(Entry* self)
 
 static void Entry_open(Entry* self) {
 	recent_alias = self->name;  // yiiikes
-	if (self->type == ENTRY_ROM || self->type == ENTRY_PAK)
-		Neo_launch_begin_entry(self);
 	if (self->type==ENTRY_ROM) {
 		startgame = 1;
 		char *last = NULL;
@@ -3078,48 +3044,38 @@ static int Neo_transition_screen_changed(int screen_id) {
 ///////////////////////////////////////
 // Launch transition
 
-static SDL_Surface* Neo_launch_make_popup(SDL_Rect* out_target) {
+static SDL_Surface* Neo_launch_make_toast(SDL_Rect* out_target) {
 	int border = Neo_border();
 	int shadow = Neo_shadow();
-	int inner = SCALE1(5);
-	int tag_h = SCALE1(11);
-	int gap = SCALE1(3);
-	TTF_Font* heading = font.neoBold;
-	const char* text = "Booting...";
-	const char* tag = neo_launch_kind == NEO_LAUNCH_GAME ? "GAME" : "TOOL";
-	int text_w = NEO_text_width(heading, text);
-	int text_h = TTF_FontHeight(heading);
-	int tag_w = NEO_tag_width(font.label, tag);
-	int inner_w = MAX(text_w, tag_w);
-	int min_inner = SCALE1(100);
-	if (inner_w < min_inner) inner_w = min_inner;
-	int max_inner = screen->w - SCALE1(PADDING) * 2 - shadow - inner * 2;
-	if (max_inner < SCALE1(40)) max_inner = SCALE1(40);
-	if (inner_w > max_inner) inner_w = max_inner;
-	int card_w = inner_w + inner * 2;
-	int card_h = inner + tag_h + gap + text_h + inner;
+	int pad = SCALE1(8);
+	TTF_Font* text_font = font.neoBold;
+	const char* text = "BOOTING...";
+	int text_w = NEO_text_width(text_font, text);
+	int max_text_w = screen->w - SCALE1(PADDING) * 2 - shadow - pad * 2;
+	if (max_text_w < SCALE1(40)) max_text_w = SCALE1(40);
+	if (text_w > max_text_w) text_w = max_text_w;
+	int card_w = text_w + pad * 2;
+	int card_h = NEO_ROW_H;
 	int surf_w = card_w + shadow;
 	int surf_h = card_h + shadow;
-	SDL_Surface* popup = SDL_CreateRGBSurfaceWithFormat(0, surf_w, surf_h,
+	SDL_Surface* toast = SDL_CreateRGBSurfaceWithFormat(0, surf_w, surf_h,
 		32, SDL_PIXELFORMAT_ARGB8888);
-	if (!popup) return NULL;
-	SDL_FillRect(popup, NULL, SDL_MapRGBA(popup->format, 0, 0, 0, 0));
-	NEO_card(popup, (SDL_Rect){0, 0, card_w, card_h}, Neo_paper(), border, shadow);
-	int x = inner;
-	int y = inner;
-	uint32_t accent = neo_launch_kind == NEO_LAUNCH_GAME
-		? NEO_color(NEO_YELLOW) : NEO_color(NEO_ORANGE);
-	NEO_tag(popup, font.label, tag, x, y, tag_h, accent);
-	y += tag_h + gap;
-	NEO_text(popup, heading, text, x, y, inner_w, NEO_color(NEO_INK), -1);
+	if (!toast) return NULL;
+	SDL_FillRect(toast, NULL, SDL_MapRGBA(toast->format, 0, 0, 0, 0));
+	SDL_SetSurfaceBlendMode(toast, SDL_BLENDMODE_BLEND);
+	NEO_card(toast, (SDL_Rect){0, 0, card_w, card_h},
+		NEO_color(NEO_ROLE_SELECT), border, shadow);
+	char fitted[128];
+	NEO_fit_text(text_font, text, fitted, sizeof(fitted), text_w);
+	int ty = (card_h - TTF_FontHeight(text_font)) / 2;
+	NEO_text(toast, text_font, fitted, pad, ty, text_w,
+		NEO_color(NEO_ACCENT_INK), 0);
 	if (out_target) {
-		*out_target = (SDL_Rect){
-			(screen->w - surf_w) / 2,
-			(screen->h - surf_h) / 2,
-			surf_w, surf_h
-		};
+		int card_x = (screen->w - card_w) / 2;
+		int card_y = (screen->h * 2) / 3 + (screen->h / 3 - card_h) / 2;
+		*out_target = (SDL_Rect){card_x, card_y, surf_w, surf_h};
 	}
-	return popup;
+	return toast;
 }
 
 static void Neo_launch_perform(void) {
@@ -3138,7 +3094,7 @@ static void Neo_launch_perform(void) {
 	}
 
 	// Snapshot the current screen (including the GPU cart and pill layers) so
-	// the popup and the later app reveal use the exact page the user was on.
+	// the toast and the later app reveal use the exact page the user was on.
 	SDL_Surface* base = SDL_CreateRGBSurfaceWithFormat(0, screen->w, screen->h,
 		32, SDL_PIXELFORMAT_ARGB8888);
 	if (base && PLAT_captureScreenshot(base) != 0) {
@@ -3154,29 +3110,34 @@ static void Neo_launch_perform(void) {
 	GFX_clearLayers(LAYER_ALL);
 
 	SDL_Rect target = {0};
-	SDL_Surface* popup = Neo_launch_make_popup(&target);
-	if (base) {
+	SDL_Surface* toast = Neo_launch_make_toast(&target);
+	if (base && toast) {
+		int duration = CFG_getMenuTransitionDuration();
+		if (duration < 1) duration = 1;
+		int slide = screen->h - target.y;
 		Uint32 start = SDL_GetTicks();
 		for (;;) {
 			Uint32 frame_start = SDL_GetTicks();
-			float progress = (float)(frame_start - start) / (float)NEO_POP_MS;
+			float progress = (float)(frame_start - start) / (float)duration;
 			if (progress < 0.0f) progress = 0.0f;
 			if (progress > 1.0f) progress = 1.0f;
+			float e = NEO_spring_ease(progress);
+			int y = target.y + (int)((1.0f - e) * slide);
 			SDL_BlitSurface(base, NULL, screen, NULL);
-			float fade_t = progress * 1.8f;
-			if (fade_t > 1.0f) fade_t = 1.0f;
-			float fade = 0.25f + 0.75f * NEO_ease_out_cubic(fade_t);
-			uint32_t scrim = (uint32_t)(0x88 * fade);
-			NEO_fill_alpha(screen, (SDL_Rect){0, 0, screen->w, screen->h}, scrim);
-			if (popup) NEO_pop_blit(screen, popup, target, progress);
+			SDL_Rect dst = {target.x, y, toast->w, toast->h};
+			SDL_BlitSurface(toast, NULL, screen, &dst);
 			GFX_flip(screen);
 			if (progress >= 1.0f) break;
 			Uint32 spent = SDL_GetTicks() - frame_start;
 			if (spent < 16) SDL_Delay(16 - spent);
 		}
 	}
+	else if (base) {
+		SDL_BlitSurface(base, NULL, screen, NULL);
+		GFX_flip(screen);
+	}
 	if (base) SDL_FreeSurface(base);
-	if (popup) SDL_FreeSurface(popup);
+	if (toast) SDL_FreeSurface(toast);
 
 	PLAT_saveFrameFile("/tmp/nextui_launch.raw", screen);
 	unlink("/tmp/nextui_return.raw");
@@ -4343,7 +4304,6 @@ int main (int argc, char *argv[]) {
 				unlink("/tmp/nextui_launch.raw");
 				putFile("/tmp/next", neo_launch_cmd);
 				neo_launch_pending = 0;
-				neo_launch_info_set = 0;
 				startgame = 1;
 				quit = 1;
 			}

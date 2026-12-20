@@ -44,7 +44,6 @@ static int shaderResetRequested = 0;
 
 static int ensure_spring_textures(void);
 static void destroy_spring_textures(void);
-static int presentStartupFrameOnFb(SDL_Surface* frame, int w, int h);
 static void launch_reveal_release(void);
 static int launch_reveal_play_layers(void);
 static int launch_reveal_play_gl(void);
@@ -717,6 +716,12 @@ SDL_Surface* PLAT_initVideo(void) {
 	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
 	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
 
+	// The Mali fbdev EGL driver zeroes its freshly allocated display buffers
+	// (the live framebuffer pages) while creating the window surface. Keep the
+	// outgoing frame visible instead of blanking the panel for a flash.
+#ifdef PLATFORM_HAS_FB_CLEAR_GUARD
+	if (startup_frame) PLAT_guardDisplayClear(1, (size_t)w * (size_t)h * 4u);
+#endif
 	vid.window   = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w,h, SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN);
 	if (!vid.window) {
 		// Some GL stacks do not expose a 4x visual. Try 2x before disabling
@@ -730,18 +735,12 @@ SDL_Surface* PLAT_initVideo(void) {
 		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
 		vid.window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w,h, SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN);
 	}
+#ifdef PLATFORM_HAS_FB_CLEAR_GUARD
+	PLAT_guardDisplayClear(0, 0);
+#endif
 	if (!vid.window) {
 		LOG_error("SDL_CreateWindow failed: %s\n", SDL_GetError());
 		exit(1);
-	}
-	// Creating the window takes over the panel and clears it. Restore the
-	// saved launch/return frame on the framebuffer immediately so the
-	// renderer/context setup is not a black flash.
-	int startup_frame_shown = presentStartupFrameOnFb(startup_frame, w, h);
-	if (startup_frame_shown && startup_frame &&
-			startup_frame != launch_reveal_surface) {
-		SDL_FreeSurface(startup_frame);
-		startup_frame = NULL;
 	}
 	vid.renderer = SDL_CreateRenderer(vid.window,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
 	if (!vid.renderer) {
@@ -815,7 +814,10 @@ SDL_Surface* PLAT_initVideo(void) {
 	// Allocate the transition targets up front so the first menu transition
 	// does not pay for texture creation.
 	ensure_spring_textures();
-	if (!startup_frame_shown) presentStartupFrame(startup_frame);
+	// Present the saved launch/return frame through the renderer so the swap is
+	// a complete, vsynced page flip instead of a tearing front-buffer copy. The
+	// panel kept the outgoing frame visible since the window clear was skipped.
+	if (startup_frame) presentStartupFrame(startup_frame);
 	if (startup_frame && startup_frame != launch_reveal_surface) {
 		SDL_FreeSurface(startup_frame);
 		startup_frame = NULL;
@@ -1696,54 +1698,6 @@ SDL_Surface* PLAT_loadFrameFile(const char* path, int expected_w, int expected_h
 		return NULL;
 	}
 	return out;
-}
-
-static int presentStartupFrameOnFb(SDL_Surface* frame, int w, int h) {
-#if defined(__linux__)
-	if (!frame || w <= 0 || h <= 0) return 0;
-	if (frame->w != w || frame->h != h ||
-			frame->format->format != SDL_PIXELFORMAT_ARGB8888) {
-		return 0;
-	}
-
-	int shown = 0;
-	int fd = open("/dev/fb0", O_RDWR);
-	if (fd >= 0) {
-		struct fb_fix_screeninfo fix;
-		struct fb_var_screeninfo var;
-		if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 &&
-				ioctl(fd, FBIOGET_VSCREENINFO, &var) == 0 &&
-				var.bits_per_pixel == 32 &&
-				var.xres == (uint32_t)w && var.yres == (uint32_t)h) {
-			size_t row_bytes = (size_t)w * 4u;
-			size_t map_len = (size_t)fix.line_length * (size_t)h;
-			if (fix.line_length >= row_bytes && map_len > 0) {
-				uint8_t* map = mmap(NULL, map_len, PROT_READ | PROT_WRITE,
-					MAP_SHARED, fd, 0);
-				if (map != MAP_FAILED) {
-					int locked = SDL_MUSTLOCK(frame);
-					if (!locked || SDL_LockSurface(frame) == 0) {
-						for (int y = 0; y < h; y++) {
-							memcpy(map + (size_t)y * fix.line_length,
-								(const uint8_t*)frame->pixels + (size_t)y * frame->pitch,
-								row_bytes);
-						}
-						if (locked) SDL_UnlockSurface(frame);
-						shown = 1;
-					}
-					munmap(map, map_len);
-				}
-			}
-		}
-		close(fd);
-	}
-	return shown;
-#else
-	(void)frame;
-	(void)w;
-	(void)h;
-	return 0;
-#endif
 }
 
 void PLAT_animateSurfaceOpacity(

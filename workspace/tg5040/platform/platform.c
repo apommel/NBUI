@@ -1,6 +1,9 @@
 // tg5040
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <dlfcn.h>
 #include <linux/fb.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -23,6 +26,48 @@
 #include <pthread.h>
 
 #include <dirent.h>
+
+#if defined(__linux__) && defined(__aarch64__)
+static size_t display_clear_guard_bytes = 0;
+static int display_clear_guard_armed = 0;
+static void* (*libc_memset_fn)(void*, int, size_t) = NULL;
+static __thread int memset_resolving = 0;
+
+void PLAT_guardDisplayClear(int armed, size_t bytes) {
+	if (armed && !libc_memset_fn) {
+		memset_resolving = 1;
+		libc_memset_fn = dlsym(RTLD_NEXT, "memset");
+		memset_resolving = 0;
+	}
+	display_clear_guard_bytes = bytes;
+	display_clear_guard_armed = armed;
+}
+
+// libpvrNULL_WSEGL zeroes each freshly allocated display buffer, which is the
+// live panel memory, with memset(ptr, 0, 1024*768*4) when SDL creates its EGL
+// window surface. That blanks the panel before the launch/return startup frame
+// can be presented. Skip only those exact clears while a handoff frame is on
+// screen; every other memset goes straight to libc.
+__attribute__((used, noinline, visibility("default")))
+void* memset(void* s, int c, size_t n) {
+	if (display_clear_guard_armed && c == 0 && n == display_clear_guard_bytes) {
+		return s;
+	}
+	void* (*fn)(void*, int, size_t) = libc_memset_fn;
+	if (!fn && !memset_resolving) {
+		memset_resolving = 1;
+		fn = dlsym(RTLD_NEXT, "memset");
+		libc_memset_fn = fn;
+		memset_resolving = 0;
+	}
+	if (!fn) {
+		volatile unsigned char* p = (volatile unsigned char*)s;
+		for (size_t i = 0; i < n; i++) p[i] = (unsigned char)c;
+		return s;
+	}
+	return fn(s, c, n);
+}
+#endif
 
 int is_brick = 0;
 int is_brickpro = 0;

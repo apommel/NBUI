@@ -154,9 +154,11 @@ and graphs stay readable.
   the Brick this cuts first-frame latency from roughly 170-290ms to 30-60ms.
   The selection pill is baked into the incoming page before composition, so it
   travels with the page instead of sitting at its final screen position.
-- Launching a game or tool stays on the current screen and shows a shared
-  Neo popup over a dimmed backdrop: a paper card with the `GAME`/`TOOL` tag and
-  `Booting...`, popped in with the standard `NEO_pop_blit` scale/fade. The
+- Launching a game or tool stays on the current screen and slides a compact
+  bottom toast up from below the screen edge with the shared spring, without
+  dimming the page. The toast is a selected-list-item card (yellow fill, ink
+  border, hard shadow, bold accent ink, at the selected row's height and font
+  size) reading `BOOTING...`, centred in the lower third above everything. The
   snapshot includes the current page, selection pill and floating 3D cart, and
   stays on screen while the app initialises.
 - On return, the launched app/emulator saves its last frame to
@@ -165,22 +167,26 @@ and graphs stay readable.
   menu frame when quitting from it, avoiding any gameplay flash) and the
   wrapper exports `NEXTUI_LAUNCHED` around the launch command. NextUI then
   pans its fresh home page in from the left over that saved frame instead of
-  fading through black; if an app cannot save a frame, the saved launch popup
+  fading through black; if an app cannot save a frame, the saved launch toast
   frame is used as the fallback. `Menu transitions` controls both directions;
   with transitions off launches keep the original direct handoff.
-- On the Brick, creating an SDL window takes over the panel and blanks it, so
-  the shared video init preloads the saved launch/return frame before window
-  creation and writes it straight to `/dev/fb0` as soon as the window exists.
-  The preserved frame remains visible while the renderer, GL context and app
-  state initialise, until the app presents its first real frame.
+- On the Brick, creating an SDL window makes the Mali fbdev EGL driver zero its
+  two display buffers, which are the panel's live framebuffer pages. While a
+  saved launch/return frame is waiting, the `tg5040` memset guard skips exactly
+  that zeroing so the panel keeps the outgoing frame instead of flashing black.
+  Once the renderer is ready, the shared video layer presents the saved frame
+  through the renderer as a complete, vsynced swap instead of copying it into a
+  scanning front buffer, so there is no tear. The frame remains visible while
+  the renderer, GL context and app state initialise, until the app presents its
+  first real frame.
 - When the launched app presents its first real frame, the shared video layer
   plays the forward half of the same spring pan: the current screen with its
-  `Booting...` popup slides out to the left while the app's first frame enters
+  `BOOTING...` toast slides out to the left while the app's first frame enters
   from the right. SDL apps compose their first frame from the normal layers;
   Minarch renders its first GL output into an offscreen framebuffer so the
   reveal transition owns the first visible frame instead of flashing the game
   frame (or a black clear) first. The same `Menu transitions` duration applies;
-  with transitions off no popup or reveal is used.
+  with transitions off no toast or reveal is used.
 - Tools remember where they were launched from and return there instead of
   falling back to the systems list: a tool launched from the Tools list
   restores that list and its selected pak; one launched from Quick Menu
