@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <unistd.h>
 #include <msettings.h>
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -358,7 +359,10 @@ int main(int argc , char* argv[]) {
 	SDL_FreeSurface(rawSurface);
 	free(pixels);
 	if (return_to_launcher) {
-		if (converted && PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
+		// The pause menu may already have saved the gameplay frame before
+		// clearing the screen; only capture the GL frame if it did not.
+		if (access("/tmp/nextui_return.raw", F_OK) != 0 &&
+				converted && PLAT_saveFrameFile("/tmp/nextui_return.raw", converted))
 			GFX_markQuitFrameSaved();
 	}
 	else {

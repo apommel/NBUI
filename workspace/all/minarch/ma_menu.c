@@ -2119,10 +2119,29 @@ void Menu_loop(void) {
 	if (chrome) SDL_FreeSurface(chrome);
 	Menu_previews_free();
 	Menu_freeBackdrop();
-	if(menu.bitmap) SDL_FreeSurface(menu.bitmap);
 	PAD_reset();
 
-	GFX_clearAll();
+	// The captured gameplay bitmap is the frame we want to come back to.
+	// Save and show it instead of clearing to black when quitting to NextUI.
+	int preserve_return = quit && getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF;
+	if (preserve_return && menu.bitmap) {
+		if (PLAT_saveFrameFile("/tmp/nextui_return.raw", menu.bitmap))
+			GFX_markQuitFrameSaved();
+		if (screen && menu.bitmap->w == screen->w && menu.bitmap->h == screen->h) {
+			GFX_clearLayers(LAYER_ALL);
+			SDL_BlitSurface(menu.bitmap, NULL, screen, NULL);
+			GFX_flip(screen);
+		}
+		else {
+			GFX_clearAll();
+		}
+	}
+	else {
+		GFX_clearAll();
+	}
+	if (menu.bitmap) SDL_FreeSurface(menu.bitmap);
+	menu.bitmap = NULL;
 	
 	int count = 0;
 	char** overlayList = config.frontend.options[FE_OPT_OVERLAY].values;

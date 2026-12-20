@@ -161,12 +161,20 @@ and graphs stay readable.
   after the pan completes, and the card stays on screen while it initialises.
 - On return, the launched app/emulator saves its last frame to
   `/tmp/nextui_return.raw` before quitting (the shared `GFX_quit` path captures
-  tools automatically; minarch saves its GL frame) and the wrapper exports
-  `NEXTUI_LAUNCHED` around the launch command. NextUI then pans its fresh home
-  page in from the left over that saved frame instead of fading through black;
-  if an app cannot save a frame, the saved launch card is used as the fallback.
-  `Menu transitions` controls both directions; with transitions off launches
-  keep the original direct handoff.
+  tools automatically; minarch saves the gameplay frame captured when its pause
+  menu opened) and the wrapper exports `NEXTUI_LAUNCHED` around the launch
+  command. NextUI then pans its fresh home page in from the left over that
+  saved frame instead of fading through black; if an app cannot save a frame,
+  the saved launch card is used as the fallback. `Menu transitions` controls
+  both directions; with transitions off launches keep the original direct
+  handoff.
+- On the Brick, creating an SDL window takes over the panel and blanks it, so
+  the shared video init preloads the saved launch/return frame before window
+  creation and writes it straight to `/dev/fb0` as soon as the window exists.
+  The preserved frame remains visible while the renderer, GL context and app
+  state initialise, until the app presents its first real frame. Minarch also
+  repaints its saved gameplay frame instead of clearing to black when quitting
+  from the pause menu.
 - Game-switcher art keeps its short slide/fade transition.
 - No blur passes, no per-frame scaled surfaces; only opaque rects, rounded
   scanline fills, hard shadows and cached icons.

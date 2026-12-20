@@ -22,6 +22,13 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <math.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#endif
 
 #if defined(__has_feature)
 #if __has_feature(thread_sanitizer)
@@ -37,6 +44,7 @@ static int shaderResetRequested = 0;
 
 static int ensure_spring_textures(void);
 static void destroy_spring_textures(void);
+static int presentStartupFrameOnFb(SDL_Surface* frame, int w, int h);
 
 static SDL_BlendMode getPremultipliedBlendMode(void) {
 	return SDL_ComposeCustomBlendMode(
@@ -605,7 +613,35 @@ void PLAT_resetShaders() {
 	shaderResetRequested = 1;
 }
 
+static SDL_Surface* loadStartupFrame(int w, int h) {
+	const char* path = NULL;
+	if (access("/tmp/nextui_return.raw", F_OK) == 0) path = "/tmp/nextui_return.raw";
+	else if (access("/tmp/nextui_launch.raw", F_OK) == 0) path = "/tmp/nextui_launch.raw";
+	if (!path) return NULL;
+	return PLAT_loadFrameFile(path, w, h);
+}
+
+static void presentStartupFrame(SDL_Surface* frame) {
+	if (!frame || !vid.renderer || !vid.screen) return;
+	SDL_Texture* tex = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888,
+		SDL_TEXTUREACCESS_STATIC, frame->w, frame->h);
+	if (tex) {
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+		if (SDL_UpdateTexture(tex, NULL, frame->pixels, frame->pitch) == 0) {
+			SDL_SetRenderTarget(vid.renderer, NULL);
+			SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255);
+			SDL_RenderClear(vid.renderer);
+			SDL_RenderCopy(vid.renderer, tex, NULL, NULL);
+			SDL_RenderPresent(vid.renderer);
+		}
+		SDL_DestroyTexture(tex);
+	}
+}
+
 SDL_Surface* PLAT_initVideo(void) {
+	int w = FIXED_WIDTH;
+	int h = FIXED_HEIGHT;
+	int p = FIXED_PITCH;
 
 #if NEXTUI_TSAN
 	/*
@@ -620,6 +656,10 @@ SDL_Surface* PLAT_initVideo(void) {
 	//SDL_LogSetAllPriority(SDL_LOG_PRIORITY_VERBOSE);
 	SDL_InitSubSystem(SDL_INIT_VIDEO);
 	SDL_ShowCursor(0);
+
+	// Read the saved launch/return frame before creating the window so the
+	// handoff only has to copy it onto the panel once SDL takes it over.
+	SDL_Surface* startup_frame = loadStartupFrame(w, h);
 
 //	SDL_version compiled;
 //	SDL_version linked;
@@ -648,10 +688,6 @@ SDL_Surface* PLAT_initVideo(void) {
 //	SDL_GetCurrentDisplayMode(0, &mode);
 //	LOG_info("Current display mode: %ix%i (%s)\n", mode.w,mode.h, SDL_GetPixelFormatName(mode.format));
 
-	int w = FIXED_WIDTH;
-	int h = FIXED_HEIGHT;
-	int p = FIXED_PITCH;
-
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 	SDL_SetHint(SDL_HINT_RENDER_DRIVER,"opengl");
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"1");
@@ -677,6 +713,14 @@ SDL_Surface* PLAT_initVideo(void) {
 	if (!vid.window) {
 		LOG_error("SDL_CreateWindow failed: %s\n", SDL_GetError());
 		exit(1);
+	}
+	// Creating the window takes over the panel and clears it. Restore the
+	// saved launch/return frame on the framebuffer immediately so the
+	// renderer/context setup is not a black flash.
+	int startup_frame_shown = presentStartupFrameOnFb(startup_frame, w, h);
+	if (startup_frame_shown) {
+		SDL_FreeSurface(startup_frame);
+		startup_frame = NULL;
 	}
 	vid.renderer = SDL_CreateRenderer(vid.window,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
 	if (!vid.renderer) {
@@ -750,6 +794,8 @@ SDL_Surface* PLAT_initVideo(void) {
 	// Allocate the transition targets up front so the first menu transition
 	// does not pay for texture creation.
 	ensure_spring_textures();
+	if (!startup_frame_shown) presentStartupFrame(startup_frame);
+	if (startup_frame) SDL_FreeSurface(startup_frame);
 
 	return vid.screen;
 }
@@ -861,8 +907,6 @@ void PLAT_clearVideo(SDL_Surface* screen) {
 void PLAT_clearAllNoPresent(void) {
 	PLAT_clearVideo(vid.screen);
 	PLAT_clearLayers(0);
-	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
-	SDL_RenderClear(vid.renderer);
 }
 
 void PLAT_clearAll(void) {
@@ -870,6 +914,8 @@ void PLAT_clearAll(void) {
 	// Clear the CPU surface before uploading it, otherwise the first init
 	// present can flash uninitialised pixels.
 	PLAT_clearAllNoPresent();
+	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
+	SDL_RenderClear(vid.renderer);
 	PLAT_flip(vid.screen,0);
 	PLAT_clearLayers(0);
 	PLAT_flip(vid.screen,0);
@@ -1618,6 +1664,54 @@ SDL_Surface* PLAT_loadFrameFile(const char* path, int expected_w, int expected_h
 		return NULL;
 	}
 	return out;
+}
+
+static int presentStartupFrameOnFb(SDL_Surface* frame, int w, int h) {
+#if defined(__linux__)
+	if (!frame || w <= 0 || h <= 0) return 0;
+	if (frame->w != w || frame->h != h ||
+			frame->format->format != SDL_PIXELFORMAT_ARGB8888) {
+		return 0;
+	}
+
+	int shown = 0;
+	int fd = open("/dev/fb0", O_RDWR);
+	if (fd >= 0) {
+		struct fb_fix_screeninfo fix;
+		struct fb_var_screeninfo var;
+		if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 &&
+				ioctl(fd, FBIOGET_VSCREENINFO, &var) == 0 &&
+				var.bits_per_pixel == 32 &&
+				var.xres == (uint32_t)w && var.yres == (uint32_t)h) {
+			size_t row_bytes = (size_t)w * 4u;
+			size_t map_len = (size_t)fix.line_length * (size_t)h;
+			if (fix.line_length >= row_bytes && map_len > 0) {
+				uint8_t* map = mmap(NULL, map_len, PROT_READ | PROT_WRITE,
+					MAP_SHARED, fd, 0);
+				if (map != MAP_FAILED) {
+					int locked = SDL_MUSTLOCK(frame);
+					if (!locked || SDL_LockSurface(frame) == 0) {
+						for (int y = 0; y < h; y++) {
+							memcpy(map + (size_t)y * fix.line_length,
+								(const uint8_t*)frame->pixels + (size_t)y * frame->pitch,
+								row_bytes);
+						}
+						if (locked) SDL_UnlockSurface(frame);
+						shown = 1;
+					}
+					munmap(map, map_len);
+				}
+			}
+		}
+		close(fd);
+	}
+	return shown;
+#else
+	(void)frame;
+	(void)w;
+	(void)h;
+	return 0;
+#endif
 }
 
 void PLAT_animateSurfaceOpacity(
