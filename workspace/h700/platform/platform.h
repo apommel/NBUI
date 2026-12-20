@@ -3,11 +3,18 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
 
+#include <stddef.h>
+
 ///////////////////////////////
 
 #ifdef SDL
 #	include "sdl.h"
 #endif
+
+///////////////////////////////
+
+#define PLATFORM_HAS_FB_CLEAR_GUARD 1
+void PLAT_guardDisplayClear(int armed, size_t bytes);
 
 ///////////////////////////////
 

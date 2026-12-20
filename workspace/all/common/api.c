@@ -19,6 +19,7 @@
 
 #include "utils.h"
 #include "config.h"
+#include "neo.h"
 
 #include <pthread.h>
 
@@ -605,13 +606,124 @@ SDL_Surface *GFX_init(int mode)
 		LOG_info("missing inputs, you're about to segfault dummy!\n");
 	gfx.inputs = IMG_Load(input_path);
 
-	PLAT_clearAll();
+	int keep_previous = (getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF) ||
+		access("/tmp/nextui_return.raw", F_OK) == 0 ||
+		access("/tmp/nextui_launch.raw", F_OK) == 0;
+	if (keep_previous) PLAT_clearAllNoPresent();
+	else PLAT_clearAll();
 
 	return gfx.screen;
 }
-void GFX_quit(void)
-{
+static int gfx_quit_frame_saved = 0;
 
+void GFX_markQuitFrameSaved(void)
+{
+	gfx_quit_frame_saved = 1;
+}
+
+static SDL_Surface* exit_toast_copy_frame(SDL_Surface* src)
+{
+	if (!src) return NULL;
+	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, src->w, src->h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!out) return NULL;
+	int locked = SDL_MUSTLOCK(src);
+	if (locked && SDL_LockSurface(src) != 0) {
+		SDL_FreeSurface(out);
+		return NULL;
+	}
+	int ok = 0;
+	if (src->format->format == SDL_PIXELFORMAT_ARGB8888) {
+		for (int y = 0; y < src->h; y++) {
+			memcpy((uint8_t*)out->pixels + (size_t)y * out->pitch,
+				(const uint8_t*)src->pixels + (size_t)y * src->pitch,
+				(size_t)src->w * 4u);
+		}
+		ok = 1;
+	}
+	else if (SDL_ConvertPixels(src->w, src->h, src->format->format,
+			src->pixels, src->pitch, SDL_PIXELFORMAT_ARGB8888,
+			out->pixels, out->pitch) == 0) {
+		ok = 1;
+	}
+	if (locked) SDL_UnlockSurface(src);
+	if (!ok) {
+		SDL_FreeSurface(out);
+		return NULL;
+	}
+	return out;
+}
+
+static int exit_toast_allowed(void)
+{
+	return getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF &&
+		!gfx_quit_frame_saved;
+}
+
+static int show_exit_toast(SDL_Surface* base)
+{
+	if (!base) return 0;
+	SDL_Surface* toast = NEO_toast_create("EXITING...", base->w);
+	SDL_Surface* work = SDL_CreateRGBSurfaceWithFormat(0, base->w, base->h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (!toast || !work) {
+		if (toast) SDL_FreeSurface(toast);
+		if (work) SDL_FreeSurface(work);
+		SDL_FreeSurface(base);
+		return 0;
+	}
+	SDL_Rect target = NEO_toast_rect(base, toast);
+	int duration = CFG_getMenuTransitionDuration();
+	if (duration < 1) duration = 1;
+	Uint32 start = SDL_GetTicks();
+	for (;;) {
+		Uint32 frame_start = SDL_GetTicks();
+		float progress = (float)(frame_start - start) / (float)duration;
+		if (progress < 0.0f) progress = 0.0f;
+		if (progress > 1.0f) progress = 1.0f;
+		NEO_toast_draw(work, base, toast, target, progress);
+		PLAT_presentFrame(work);
+		if (progress >= 1.0f) break;
+		Uint32 spent = SDL_GetTicks() - frame_start;
+		if (spent < 16) SDL_Delay(16 - spent);
+	}
+	int ok = PLAT_saveFrameFile("/tmp/nextui_return.raw", work);
+	if (ok) gfx_quit_frame_saved = 1;
+	SDL_FreeSurface(work);
+	SDL_FreeSurface(toast);
+	SDL_FreeSurface(base);
+	return ok;
+}
+
+int GFX_showExitToast(void)
+{
+	if (!exit_toast_allowed()) return 0;
+	SDL_Surface* base = NULL;
+	if (gfx.screen) {
+		base = SDL_CreateRGBSurfaceWithFormat(0, gfx.screen->w, gfx.screen->h,
+			32, SDL_PIXELFORMAT_ARGB8888);
+		if (base && PLAT_captureScreenshot(base) != 0) {
+			SDL_FreeSurface(base);
+			base = NULL;
+		}
+		if (!base) base = exit_toast_copy_frame(gfx.screen);
+	}
+	if (!base) return 0;
+	return show_exit_toast(base);
+}
+
+int GFX_showExitToastSurface(SDL_Surface* frame)
+{
+	if (!exit_toast_allowed()) return 0;
+	SDL_Surface* base = exit_toast_copy_frame(frame);
+	if (!base) return 0;
+	return show_exit_toast(base);
+}
+
+static void GFX_quitInternal(int preserve_video)
+{
 	TTF_CloseFont(font.display);
 	TTF_CloseFont(font.poster);
 	TTF_CloseFont(font.neo);
@@ -631,7 +743,26 @@ void GFX_quit(void)
 
 	GFX_freeAAScaler();
 
-	PLAT_quitVideo();
+	if (preserve_video)
+		PLAT_quitVideoPreserve();
+	else
+		PLAT_quitVideo();
+}
+
+void GFX_quitPreserve(void)
+{
+	GFX_quitInternal(1);
+}
+
+void GFX_quit(void)
+{
+	int return_to_launcher = getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF;
+	if (return_to_launcher && !gfx_quit_frame_saved) {
+		if (!GFX_showExitToast())
+			PLAT_saveCurrentFrameFile("/tmp/nextui_return.raw");
+	}
+	GFX_quitInternal(return_to_launcher);
 }
 
 void GFX_setMode(int mode)

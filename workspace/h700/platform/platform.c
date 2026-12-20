@@ -1,4 +1,5 @@
 // h700
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <linux/fb.h>
@@ -24,6 +25,7 @@
 #include <pthread.h>
 
 #include <dirent.h>
+#include "../../all/common/fb_clear_guard.h"
 #include <stdint.h>
 
 int panel_w = 640;

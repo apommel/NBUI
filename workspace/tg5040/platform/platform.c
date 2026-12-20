@@ -1,4 +1,5 @@
 // tg5040
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <linux/fb.h>
@@ -23,6 +24,7 @@
 #include <pthread.h>
 
 #include <dirent.h>
+#include "../../all/common/fb_clear_guard.h"
 
 int is_brick = 0;
 int is_brickpro = 0;

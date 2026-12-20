@@ -16,11 +16,15 @@ launcher.
   `NEO_stat_card` (accent tag + large value + caption/progress bar, used by
   Battery and Scraper), `NEO_value_card` (selectable editor tile with tag +
   big value, used by Clock), `NEO_fit_text` / `NEO_wrap_text` /
-  `NEO_text_wrapped` (safe UTF-8 truncation and full multi-line wrapping, used
-  by Files), `NEO_list_row` (home-style selectable row with normal, yellow
-  selected and flat inactive states, used by Files), `NEO_spring_ease` /
-  `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms selection bump and
-  overshooting pop-in overlay, used by Files), and `NEO_color_mix`
+  `NEO_wrap_text_block` / `NEO_text_wrapped` (safe UTF-8 truncation and full
+  multi-line wrapping, used by Files and Pak Store), `NEO_list_row` (home-style
+  selectable row with normal, yellow selected and flat inactive states, used
+  by Files and Pak Store), `NEO_toast_create` / `NEO_toast_rect` /
+  `NEO_toast_draw` (shared `BOOTING...` / `EXITING...` bottom status toast),
+  `NEO_spring_ease` / `NEO_shake` / `NEO_pop_blit` (main-UI pan spring, 160ms
+  selection bump and overshooting pop-in overlay, used by Files and Pak Store),
+  `NEO_scrollbar` (thin rounded scroll track, used by Pak Store detail/info
+  cards), and `NEO_color_mix`
 - Main menu composition: `workspace/all/nextui/nextui.c`
 - Settings composition: `workspace/all/settings/menu.cpp`,
   `settings.cpp`, `wifimenu.cpp`, `btmenu.cpp`
@@ -29,6 +33,7 @@ launcher.
 - Clock editor composition: `workspace/all/clock/clock.c`
 - Scraper composition: `workspace/all/scraperui/scraperui.c`
 - Files composition: `workspace/all/files/files.c`
+- Pak Store composition: `workspace/all/pakstore/pakstore.c`
 - Built-in colour preset: `skeleton/SYSTEM/res/palettes/Neo.txt`
 
 ## Themes
@@ -164,6 +169,47 @@ and graphs stay readable.
   the Brick this cuts first-frame latency from roughly 170-290ms to 30-60ms.
   The selection pill is baked into the incoming page before composition, so it
   travels with the page instead of sitting at its final screen position.
+- Launching a game or tool stays on the current screen and slides a compact
+  bottom toast up from below the screen edge with the shared spring, without
+  dimming the page. The toast is a selected-list-item card (yellow fill, ink
+  border, hard shadow, bold accent ink, at the selected row's height and font
+  size) reading `BOOTING...`, centred in the lower third above everything. The
+  snapshot includes the current page, selection pill and floating 3D cart, and
+  stays on screen while the app initialises.
+- On return, the launched app/emulator shows the same selected-row toast with
+  `EXITING...` over its current frame before tearing down. The shared `GFX_quit`
+  path does this automatically for tools; minarch does it for the pause menu
+  (keeping the menu frame visible instead of flashing gameplay) and for its
+  other quit paths from the captured GL frame. The settled toast frame is
+  presented and saved to `/tmp/nextui_return.raw`, covering the exit/relaunch
+  pause, and the wrapper exports `NEXTUI_LAUNCHED` around the launch command.
+  NextUI then pans its fresh home page in from the left over that saved frame
+  instead of fading through black; if an app cannot save a frame, the saved
+  launch toast frame is used as the fallback. `Menu transitions` controls both
+  directions; with transitions off launches keep the original direct handoff
+  and no exit toast is shown.
+- On the Linux fbdev EGL targets (tg5040, tg5050 and H700), creating an SDL
+  window can make the display driver zero its freshly allocated display
+  buffers, which are the panel's live framebuffer pages. While a saved
+  launch/return frame is waiting, the shared framebuffer clear guard skips
+  exactly that zeroing so the panel keeps the outgoing frame instead of
+  flashing black. Once the renderer is ready, the shared video layer presents
+  the saved frame through the renderer as a complete, vsynced swap instead of
+  copying it into a scanning front buffer, so there is no tear. The frame
+  remains visible while the renderer, GL context and app state initialise,
+  until the app presents its first real frame.
+- When the launched app presents its first real frame, the shared video layer
+  plays the forward half of the same spring pan: the current screen with its
+  `BOOTING...` toast slides out to the left while the app's first frame enters
+  from the right. SDL apps compose their first frame from the normal layers;
+  Minarch renders its first GL output into an offscreen framebuffer so the
+  reveal transition owns the first visible frame instead of flashing the game
+  frame (or a black clear) first. The same `Menu transitions` duration applies;
+  with transitions off no toast or reveal is used.
+- Tools remember where they were launched from and return there instead of
+  falling back to the systems list: a tool launched from the Tools list
+  restores that list and its selected pak; one launched from Quick Menu
+  restores Quick Menu with its row/column and the list underneath.
 - Game-switcher art keeps its short slide/fade transition.
 - No blur passes, no per-frame scaled surfaces; only opaque rects, rounded
   scanline fills, hard shadows and cached icons.
@@ -309,6 +355,48 @@ no longer cloned or packaged.
   the Neo on-screen keyboard (lowercase/uppercase/symbol layouts, `SHIFT`,
   `SYM`, `SPACE`, `DEL`, `OK`; `A` type, `B` delete, `X` save, `Y` cancel,
   `SELECT` cycles layouts).
+
+## Pak Store
+
+`Pak Store.pak` is the built-in Neo community store, built in
+`workspace/all/pakstore` and launched as `pakstore.elf`; it replaces the
+vendored upstream `Pak Store.pakz` download. It keeps the original storefront
+feed, `installed_paks` SQLite schema, `config.json` fields, `.pakz`/normal zip
+destination rules, `update_ignore` patterns, discovery of existing installs,
+the startup `L1+R1+START` experimental-pak chord and self-update restart flow.
+Successful storefront fetches are cached under `.userdata/<platform>/nextui-pak-store/`
+so the last storefront remains browsable for offline viewing if a later fetch
+fails. Storefront downloads run as cancellable `curl` subprocesses that are
+reaped on cancel and quit, so leaving the loading screen returns promptly.
+
+- The main screen shows three shared `NEO_stat_card` tiles (Available,
+  Installed, Updates) above `NEO_list_row` menu items for Available Updates,
+  Browse and Manage Installed. Selection uses the shared 160ms `NEO_shake`
+  bump; `X` opens Settings, `B` exits and `A` opens.
+- Browse lists storefront categories with counts in the shared row style;
+  Pak lists show version, `INSTALLED` or `UPDATE` metadata. Update lists add an
+  `Update All` row when more than one update is available, and Manage Installed
+  uses the uninstallable SQLite records matched back to the storefront.
+- The detail screen uses the Neo header, status tags (`UPDATE AVAILABLE`,
+  `INSTALLED`, `NOT INSTALLED`, `TOOL`/`EMU`, `EXPERIMENTAL`, `LARGE`), the
+  version on the right and a paper card with a scrollable text panel built
+  from `NEO_wrap_text_block` (`ABOUT`, `WHAT'S NEW IN`, `CHANGELOG`,
+  `REPOSITORY`). Screenshots are fetched in the background with `curl`, shown
+  in a letterboxed stage and cycled with `L/R` or `LEFT/RIGHT`; `UP/DOWN`
+  scrolls, `L2/R2` pages and `NEO_scrollbar` tracks the position.
+- `A` installs, updates or asks for confirmation before uninstalling. The
+  progress screen is shared by single installs/updates/removals and Update All:
+  the pak list keeps completed items in plain ink, the active item as the
+  yellow selected card and pending items dimmed, while the bottom paper card
+  shows the current stage and live byte count above side-by-side Current Pak
+  and Overall `NEO_progress` bars. Result cards report
+  installed/updated/removed/failed outcomes, and Update All reports partial or
+  cancelled batches. Uninstall, Experimental Paks and Update All confirmations
+  use the shared `NEO_pop_blit` overlay, dim the full screen and replace the
+  footer hints while open.
+- Settings exposes Platform Filter, Experimental Paks (with warning
+  confirmation, session-only), Discover Existing Installs and Info. Info and
+  the detail card share the same wrapped-panel/scrollbar pattern.
 
 ## UpdaterNB
 

@@ -2119,10 +2119,24 @@ void Menu_loop(void) {
 	if (chrome) SDL_FreeSurface(chrome);
 	Menu_previews_free();
 	Menu_freeBackdrop();
-	if(menu.bitmap) SDL_FreeSurface(menu.bitmap);
 	PAD_reset();
 
-	GFX_clearAll();
+	// Keep the pause menu itself as the outgoing gameplay frame when quitting.
+	// Saving the menu frame avoids repainting gameplay over it (and the
+	// teardown clear that used to flash the menu/game layers).
+	int preserve_return = quit && getenv("NEXTUI_LAUNCHED") &&
+		CFG_getMenuTransitions() != TRANSITION_OFF;
+	if (preserve_return && screen) {
+		if (!GFX_showExitToastSurface(screen)) {
+			if (PLAT_saveFrameFile("/tmp/nextui_return.raw", screen))
+				GFX_markQuitFrameSaved();
+		}
+	}
+	else {
+		GFX_clearAll();
+	}
+	if (menu.bitmap) SDL_FreeSurface(menu.bitmap);
+	menu.bitmap = NULL;
 	
 	int count = 0;
 	char** overlayList = config.frontend.options[FE_OPT_OVERLAY].values;

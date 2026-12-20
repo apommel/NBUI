@@ -496,6 +496,27 @@ static int restore_selected = 0;
 static int restore_start = 0;
 static int restore_end = 0;
 static int startgame = 0;
+
+// Launch transition state. Launching shows a bottom "BOOTING..." toast over
+// the current screen while the app starts; its frame is saved so the app can
+// hand off from that screen to its first frame and back to home.
+static int neo_launch_pending = 0;
+static int neo_launch_keep_frame = 0;
+static int neo_launch_ui_ready = 0;
+static char neo_launch_cmd[1024] = "";
+static SDL_Surface* neo_startup_return_surface = NULL;
+static SDL_Surface* neo_startup_launch_surface = NULL;
+static int neo_startup_return_pending = 0;
+
+#define RETURN_VIEW_PATH "/tmp/nextui_return_view"
+
+// Snapshot of where the user is when a launch starts, so tools can return to
+// the same list position or Quick Menu instead of falling back to home.
+static int neo_ui_screen = SCREEN_GAMELIST;
+static int neo_ui_qm_row = 0;
+static int neo_ui_qm_col = 0;
+static int neo_ui_qm_slot = 0;
+static int neo_ui_qm_shift = 0;
 ///////////////////////////////////////
 
 #define MAX_RECENTS 24 // a multiple of all menu rows
@@ -1105,10 +1126,56 @@ static Array* getEntries(char* path){
 
 ///////////////////////////////////////
 
+static void saveToolReturnView(void) {
+	if (!top) return;
+	char mode = neo_ui_screen == SCREEN_QUICKMENU ? 'Q' : 'L';
+	FILE* file = fopen(RETURN_VIEW_PATH, "w");
+	if (!file) return;
+	fprintf(file, "%c\n%d %d %d %d\n%d\n%s\n", mode,
+		mode == 'Q' ? neo_ui_qm_row : 0,
+		mode == 'Q' ? neo_ui_qm_col : 0,
+		mode == 'Q' ? neo_ui_qm_slot : 0,
+		mode == 'Q' ? neo_ui_qm_shift : 0,
+		top->selected, top->path);
+	fclose(file);
+}
+
+static int consumeReturnView(char* mode, int* row, int* col, int* slot,
+		int* shift, int* selected, char* path, size_t path_size) {
+	FILE* file = fopen(RETURN_VIEW_PATH, "r");
+	if (!file) return 0;
+	char line[PATH_MAX];
+	char header[8] = "";
+	*mode = 0;
+	*row = *col = *slot = *shift = *selected = 0;
+	if (path && path_size) path[0] = '\0';
+	if (fgets(header, sizeof(header), file)) *mode = header[0];
+	if (fgets(line, sizeof(line), file)) {
+		sscanf(line, "%d %d %d %d", row, col, slot, shift);
+	}
+	if (fgets(line, sizeof(line), file)) *selected = atoi(line);
+	if (path && path_size && fgets(line, sizeof(line), file)) {
+		char* nl = strpbrk(line, "\r\n");
+		if (nl) *nl = '\0';
+		snprintf(path, path_size, "%s", line);
+	}
+	fclose(file);
+	unlink(RETURN_VIEW_PATH);
+	return *mode != 0;
+}
+
 static void queueNext(char* cmd) {
 	LOG_info("cmd: %s\n", cmd);
-	putFile("/tmp/next", cmd);
-	quit = 1;
+	if (!neo_launch_ui_ready) {
+		// Boot-time auto resume launches before the UI exists.
+		unlink("/tmp/nextui_return.raw");
+		unlink("/tmp/nextui_launch.raw");
+		putFile("/tmp/next", cmd);
+		quit = 1;
+		return;
+	}
+	snprintf(neo_launch_cmd, sizeof(neo_launch_cmd), "%s", cmd);
+	neo_launch_pending = 1;
 }
 
 // based on https://stackoverflow.com/a/31775567/145965
@@ -1245,7 +1312,11 @@ static void openPak(char* path) {
 	// if (prefixMatch(ROMS_PATH, path)) {
 	// 	addRecent(path);
 	// }
-	saveLast(path);
+	saveToolReturnView();
+	if (top && top->entries->count > 0) {
+		Entry* entry = top->entries->items[top->selected];
+		saveLast(entry->path);
+	}
 
 	char cmd[256];
 	sprintf(cmd, "'%s/launch.sh'", escapeSingleQuotes(path));
@@ -1275,6 +1346,7 @@ static int runFnAction(int index) {
 
 	// unlike openPak() we save where the user *is*, not the pak itself, so exiting
 	// the pak comes back to the same spot in the list
+	saveToolReturnView();
 	if (top && top->entries->count>0) {
 		Entry* entry = top->entries->items[top->selected];
 		saveLast(entry->path);
@@ -1288,6 +1360,7 @@ static int runFnAction(int index) {
 }
 static void openRom(char* path, char* last) {
 	LOG_info("openRom(%s,%s)\n", path, last);
+	unlink(RETURN_VIEW_PATH);
 
 	char sd_path[256];
 	strcpy(sd_path, path);
@@ -2968,6 +3041,73 @@ static int Neo_transition_screen_changed(int screen_id) {
 		(stack ? stack->count : 0) != neo_transition_depth;
 }
 
+///////////////////////////////////////
+// Launch transition
+
+static void Neo_launch_perform(void) {
+	if (neo_transition_active) Neo_transition_finish_instant();
+
+	int have_cart = neo_cart_overlay_visible && neo_cart_overlay_cart &&
+		neo_cart_overlay_cart->texture && neo_cart_overlay_w > 0;
+	if (have_cart) {
+		GFX_clearLayers(LAYER_IDK2);
+		Neo_cart3d_draw_gpu(&neo_cart_overlay_cart->cart, neo_cart_overlay_cart->texture,
+			neo_cart_overlay_cx, neo_cart_overlay_cy, neo_cart_overlay_w,
+			neo_cart_overlay_yaw, neo_cart_overlay_pitch, 0.0f, 1.0f, LAYER_IDK2);
+	}
+	else {
+		GFX_clearLayers(LAYER_IDK2);
+	}
+
+	// Snapshot the current screen (including the GPU cart and pill layers) so
+	// the toast and the later app reveal use the exact page the user was on.
+	SDL_Surface* base = SDL_CreateRGBSurfaceWithFormat(0, screen->w, screen->h,
+		32, SDL_PIXELFORMAT_ARGB8888);
+	if (base && PLAT_captureScreenshot(base) != 0) {
+		SDL_FreeSurface(base);
+		base = NULL;
+	}
+	if (!base) {
+		base = SDL_CreateRGBSurfaceWithFormat(0, screen->w, screen->h,
+			32, SDL_PIXELFORMAT_ARGB8888);
+		if (base) SDL_BlitSurface(screen, NULL, base, NULL);
+	}
+	neo_cart_overlay_visible = 0;
+	GFX_clearLayers(LAYER_ALL);
+
+	SDL_Surface* toast = NEO_toast_create("BOOTING...", screen->w);
+	SDL_Rect target = toast ? NEO_toast_rect(screen, toast) : (SDL_Rect){0};
+	if (base && toast) {
+		int duration = CFG_getMenuTransitionDuration();
+		if (duration < 1) duration = 1;
+		Uint32 start = SDL_GetTicks();
+		for (;;) {
+			Uint32 frame_start = SDL_GetTicks();
+			float progress = (float)(frame_start - start) / (float)duration;
+			if (progress < 0.0f) progress = 0.0f;
+			if (progress > 1.0f) progress = 1.0f;
+			NEO_toast_draw(screen, base, toast, target, progress);
+			GFX_flip(screen);
+			if (progress >= 1.0f) break;
+			Uint32 spent = SDL_GetTicks() - frame_start;
+			if (spent < 16) SDL_Delay(16 - spent);
+		}
+	}
+	else if (base) {
+		SDL_BlitSurface(base, NULL, screen, NULL);
+		GFX_flip(screen);
+	}
+	if (base) SDL_FreeSurface(base);
+	if (toast) SDL_FreeSurface(toast);
+
+	PLAT_saveFrameFile("/tmp/nextui_launch.raw", screen);
+	unlink("/tmp/nextui_return.raw");
+	putFile("/tmp/next", neo_launch_cmd);
+	neo_launch_keep_frame = 1;
+	neo_launch_pending = 0;
+	quit = 1;
+}
+
 static void Neo_fit_text(TTF_Font* font, const char* in, char* out, int maxw) {
 	if (!in) { out[0] = '\0'; return; }
 	if (NEO_text_width(font, in) <= maxw) {
@@ -3703,6 +3843,46 @@ int main (int argc, char *argv[]) {
 	if(currentScreen == SCREEN_GAMESWITCHER)
 		lastScreen = SCREEN_GAME;
 
+	char view_mode = 0;
+	int view_row = 0, view_col = 0, view_slot = 0, view_shift = 0;
+	int view_selected = 0;
+	char view_path[256] = "";
+	if (consumeReturnView(&view_mode, &view_row, &view_col, &view_slot,
+			&view_shift, &view_selected, view_path, sizeof(view_path))) {
+		int valid_path = view_path[0] && (exactMatch(view_path, SDCARD_PATH) ||
+			exactMatch(view_path, FAUX_RECENT_PATH) || prefixMatch(COLLECTIONS_PATH, view_path) ||
+			exists(view_path));
+		if (valid_path) {
+			openDirectory(view_path, 0);
+			if (top && top->entries->count > 0) {
+				if (view_selected < 0) view_selected = 0;
+				if (view_selected >= top->entries->count)
+					view_selected = top->entries->count - 1;
+				top->selected = view_selected;
+				Neo_adjust_list_window(top, top->entries->count, top->selected);
+				readyResume(top->entries->items[top->selected]);
+			}
+		}
+		if (view_mode == 'Q') {
+			currentScreen = SCREEN_QUICKMENU;
+			qm_row = view_row;
+			qm_col = view_col;
+			qm_slot = view_slot;
+			qm_shift = view_shift;
+			if (qm_row < 0 || qm_row > 1) qm_row = 0;
+			int qm_total = qm_row == 0 ? quick->count : quickActions->count;
+			if (qm_col < 0 || qm_col >= qm_total) qm_col = 0;
+			if (qm_slot < 0) qm_slot = 0;
+			if (qm_shift < 0) qm_shift = 0;
+			neo_qm_anim_row = qm_row;
+			neo_qm_anim_col = qm_col;
+			neo_qm_anim_start = 0;
+		}
+		else {
+			currentScreen = SCREEN_GAMELIST;
+		}
+	}
+
 	// make sure we have no running games logged as active anymore (we might be launching back into the UI here)
 	system("gametimectl.elf stop_all");
 
@@ -3723,6 +3903,7 @@ int main (int argc, char *argv[]) {
 	bool list_show_entry_names = true;
 
 	char folderBgPath[1024];
+	folderBgPath[0] = '\0';
 	folderbgbmp = NULL;
 
 	SDL_Surface * blackBG = SDL_CreateRGBSurfaceWithFormat(0,screen->w,screen->h,screen->format->BitsPerPixel,screen->format->format);
@@ -3732,10 +3913,46 @@ int main (int argc, char *argv[]) {
 	globalpill = SDL_CreateRGBSurfaceWithFormat(SDL_SWSURFACE, screen->w, SCALE1(PILL_SIZE), FIXED_DEPTH, screen->format->format);
 	SDL_UnlockMutex(animMutex);
 
+	// A raw frame left by a launched app/emulator lets the first home frame
+	// pan in from what the user was just looking at instead of flashing black.
+	neo_startup_return_surface = PLAT_loadFrameFile("/tmp/nextui_return.raw", screen->w, screen->h);
+	neo_startup_launch_surface = PLAT_loadFrameFile("/tmp/nextui_launch.raw", screen->w, screen->h);
+	unlink("/tmp/nextui_return.raw");
+	unlink("/tmp/nextui_launch.raw");
+	SDL_Surface* startup_frame = NULL;
+	if (neo_startup_return_surface) {
+		startup_frame = neo_startup_return_surface;
+		neo_startup_return_surface = NULL;
+	}
+	else if (neo_startup_launch_surface) {
+		startup_frame = neo_startup_launch_surface;
+		neo_startup_launch_surface = NULL;
+	}
+	if (neo_startup_launch_surface) {
+		SDL_FreeSurface(neo_startup_launch_surface);
+		neo_startup_launch_surface = NULL;
+	}
+	if (startup_frame && CFG_getMenuTransitions() != TRANSITION_OFF &&
+			Neo_transition_live_screen(currentScreen)) {
+		neo_startup_return_surface = startup_frame;
+		neo_startup_return_pending = 1;
+		animationdirection = SLIDE_RIGHT;
+	}
+	else if (startup_frame) {
+		SDL_FreeSurface(startup_frame);
+	}
+	neo_launch_ui_ready = 1;
+
 	//LOG_info("Start time time %ims\n",SDL_GetTicks());
 	while (!quit) {
 		GFX_startFrame();
 		unsigned long now = SDL_GetTicks();
+
+		neo_ui_screen = currentScreen;
+		neo_ui_qm_row = qm_row;
+		neo_ui_qm_col = qm_col;
+		neo_ui_qm_slot = qm_slot;
+		neo_ui_qm_shift = qm_shift;
 
 		if (thumbchanged || folderbgchanged) dirty = 1;
 		// Keep redrawing until the shake renders its final zero-offset frame;
@@ -3788,19 +4005,24 @@ int main (int argc, char *argv[]) {
 			else if (PAD_justReleased(BTN_A)) {
 				Entry *selected = qm_row == 0 ? quick->items[qm_col] : quickActions->items[qm_col];
 				if(selected->type != ENTRY_DIP) {
-					currentScreen = SCREEN_GAMELIST;
-					total = top->entries->count;
-					// prevent restoring list state, game list screen currently isnt our nav origin
-					top->selected = 0;
-					top->start = 0;
-					top->end = top->start + MAIN_ROW_COUNT;
-					restore_depth = -1;
-					restore_relative = -1;
-					restore_start = 0;
-					restore_end = 0;
-					restore_selected = 0;
-					if (selected->type == ENTRY_DIR)
-						animationdirection = SLIDE_DOWN;
+					// Quick actions (Settings/Pak Store) launch immediately, so
+					// leave the list underneath Quick Menu untouched for the
+					// return trip. Directory tiles switch into the game list.
+					if (selected->type != ENTRY_PAK) {
+						currentScreen = SCREEN_GAMELIST;
+						total = top->entries->count;
+						// prevent restoring list state, game list screen currently isnt our nav origin
+						top->selected = 0;
+						top->start = 0;
+						top->end = top->start + MAIN_ROW_COUNT;
+						restore_depth = -1;
+						restore_relative = -1;
+						restore_start = 0;
+						restore_end = 0;
+						restore_selected = 0;
+						if (selected->type == ENTRY_DIR)
+							animationdirection = SLIDE_DOWN;
+					}
 				}
 				Entry_open(selected);
 				if (top->entries->count > 0) readyResume(top->entries->items[top->selected]);
@@ -4034,6 +4256,21 @@ int main (int argc, char *argv[]) {
 			}
 		}
 
+		if (neo_launch_pending) {
+			if (CFG_getMenuTransitions() != TRANSITION_OFF) {
+				Neo_launch_perform();
+			}
+			else {
+				unlink("/tmp/nextui_return.raw");
+				unlink("/tmp/nextui_launch.raw");
+				putFile("/tmp/next", neo_launch_cmd);
+				neo_launch_pending = 0;
+				startgame = 1;
+				quit = 1;
+			}
+			break;
+		}
+
 		if(dirty) {
 			if (currentScreen != SCREEN_GAMELIST) Neo_cart_overlay_hide();
 			SDL_Surface *tmpOldScreen = NULL;
@@ -4054,7 +4291,15 @@ int main (int argc, char *argv[]) {
 			}
 			if (spring_transition) {
 				if (neo_transition_active) Neo_transition_finish_instant();
-				GFX_beginSpringTransition();
+				if (neo_startup_return_pending && neo_startup_return_surface) {
+					PLAT_beginSpringTransitionFromSurface(neo_startup_return_surface);
+					SDL_FreeSurface(neo_startup_return_surface);
+					neo_startup_return_surface = NULL;
+					neo_startup_return_pending = 0;
+				}
+				else {
+					GFX_beginSpringTransition();
+				}
 			}
 			else if (animationdirection == ANIM_NONE && lastScreen==SCREEN_GAMELIST && currentScreen == SCREEN_GAMESWITCHER) {
 				tmpOldScreen = GFX_captureRendererToSurface();
@@ -4453,7 +4698,7 @@ int main (int argc, char *argv[]) {
 							animationdirection = ANIM_NONE;
 						}
 					}
-					if(lastScreen==SCREEN_OFF) {
+					if(lastScreen==SCREEN_OFF && !transition_incoming) {
 						GFX_animateSurfaceOpacity(blackBG,0,0,screen->w,screen->h,255,0,CFG_getMenuTransitions() ? 200:20,LAYER_THUMBNAIL);
 					}
 
@@ -4659,12 +4904,23 @@ int main (int argc, char *argv[]) {
 
 	if (neo_bg) SDL_FreeSurface(neo_bg);
 	neo_bg = NULL;
+	if (neo_startup_return_surface) {
+		SDL_FreeSurface(neo_startup_return_surface);
+		neo_startup_return_surface = NULL;
+	}
+	if (neo_startup_launch_surface) {
+		SDL_FreeSurface(neo_startup_launch_surface);
+		neo_startup_launch_surface = NULL;
+	}
 	Neo_cart_cache_clear();
 	Neo_transition_cleanup();
 	Neo_row_text_clear();
 	PLAT_setOverlayCallback(NULL);
 
-	GFX_quit(); // Cleanup video subsystem first to stop GPU threads
+	if (neo_launch_keep_frame)
+		GFX_quitPreserve(); // keep the launch popup visible while the app starts
+	else
+		GFX_quit(); // Cleanup video subsystem first to stop GPU threads
 
 	// Now safe to free surfaces after GPU threads are stopped
 	if(blackBG)	SDL_FreeSurface(blackBG);
