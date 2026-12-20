@@ -38,9 +38,9 @@ fi
 START_TEXT="Preparing..."
 if [ -f "$UPDATE_PATH" ]; then
 	if [ "$WAS_INSTALLED" = "yes" ]; then
-		START_TEXT="Updating NextUI..."
+		START_TEXT="Updating NBUI..."
 	else
-		START_TEXT="Installing NextUI..."
+		START_TEXT="Installing NBUI..."
 	fi
 fi
 
@@ -86,7 +86,7 @@ if [ -f "$UPDATE_PATH" ]; then
 	rm -rf "$SYSTEM_PATH/$PLATFORM/lib"
 	rm -rf "$SYSTEM_PATH/$PLATFORM/paks/MinUI.pak"
 
-	show2_text "Extracting NextUI files..."
+	show2_text "Extracting NBUI files..."
 	shim_log "extracting $UPDATE_PATH"
 	./unzip -o "$UPDATE_PATH" -d "$SDCARD_PATH" >> "$INSTALL_LOG" 2>&1
 	unzip_status=$?
@@ -112,7 +112,7 @@ fi
 # launch NextUI
 LAUNCH_PATH="$SYSTEM_PATH/$PLATFORM/paks/MinUI.pak/launch.sh"
 if [ -x "$LAUNCH_PATH" ]; then
-	show2_text "Starting NextUI..."
+	show2_text "Starting NBUI..."
 	shim_log "exec $LAUNCH_PATH"
 	exec "$LAUNCH_PATH"
 fi

@@ -79,8 +79,8 @@ private:
     int current_progress = 0;
     int current_text_y_pct = 80;
     int current_progress_y_pct = 90;
-    float indeterminate_pos = 0.0f;  // Position for indeterminate animation (0.0 to 1.0)
     bool indeterminate_forward = true;
+    uint32_t indeterminate_leg_start = 0;
     uint32_t start_time = 0;  // SDL ticks when app started
     bool running = true;
     pthread_mutex_t mutex;
@@ -458,29 +458,26 @@ private:
 
         // Indeterminate progress animation (progress == -1)
         if (progress == -1) {
-            // Double-speed bounce for the always-dark install/update splash.
-            const float speed = 0.04f;
+            // Ease-out sweeps: each pass starts fast and slows into the edge.
+            const uint32_t sweep_ms = 425;
             const float segment_width = 0.3f;
-            if (indeterminate_forward) {
-                indeterminate_pos += speed;
-                if (indeterminate_pos >= 1.0f) {
-                    indeterminate_pos = 1.0f;
-                    indeterminate_forward = false;
-                }
-            } else {
-                indeterminate_pos -= speed;
-                if (indeterminate_pos <= 0.0f) {
-                    indeterminate_pos = 0.0f;
-                    indeterminate_forward = true;
-                }
+            uint32_t now = SDL_GetTicks();
+            if (indeterminate_leg_start == 0) indeterminate_leg_start = now;
+            while (now - indeterminate_leg_start >= sweep_ms) {
+                indeterminate_leg_start += sweep_ms;
+                indeterminate_forward = !indeterminate_forward;
             }
+            float t = (float)(now - indeterminate_leg_start) / (float)sweep_ms;
+            float inv = 1.0f - t;
+            float eased = 1.0f - inv * inv * inv; // ease-out cubic
+            float pos = indeterminate_forward ? eased : 1.0f - eased;
             int segment_pixel_width = (int)(content_w * segment_width);
             if (segment_pixel_width < content_radius * 2)
                 segment_pixel_width = content_radius * 2;
             if (segment_pixel_width > content_w)
                 segment_pixel_width = content_w;
             int max_offset = content_w - segment_pixel_width;
-            int segment_x = content_x + (int)(max_offset * indeterminate_pos);
+            int segment_x = content_x + (int)(max_offset * pos);
             fillRoundRect(segment_x, content_y, segment_pixel_width, content_h,
                           content_radius, fill_color);
         }

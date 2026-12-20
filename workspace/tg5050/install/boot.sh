@@ -46,9 +46,9 @@ fi
 START_TEXT="Preparing..."
 if [ -f "$UPDATE_PATH" ]; then
 	if [ "$WAS_INSTALLED" = "yes" ]; then
-		START_TEXT="Updating NextUI..."
+		START_TEXT="Updating NBUI..."
 	else
-		START_TEXT="Installing NextUI..."
+		START_TEXT="Installing NBUI..."
 	fi
 fi
 
@@ -125,7 +125,7 @@ if [ -f "$UPDATE_PATH" ]; then
 	rm -rf $SYSTEM_PATH/$PLATFORM/lib
 	rm -rf $SYSTEM_PATH/$PLATFORM/paks/MinUI.pak
 
-	show2_text "Extracting NextUI files..."
+	show2_text "Extracting NBUI files..."
 	./unzip -o "$UPDATE_PATH" -d "$SDCARD_PATH" # &> /mnt/SDCARD/unzip.txt
 	rm -f "$UPDATE_PATH"
 

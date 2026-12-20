@@ -16,3 +16,24 @@ yellow `#F2D05A`, black shadow `#000000`.
 The logo asset is the shipped logo for boot logos, install/update splashes and
 the `res/logo.png` system logo. Boot and install screens are always dark mode,
 so the logo uses the dark-mode palette rather than following the user's theme.
+
+## Boot logo backgrounds
+
+The TrimUI bootloader displays `bootlogo.bmp` at its native size centered on
+a black screen. The older NextUI boot logos were small `216x235` / `216x300`
+BMPs with black backgrounds, so they needed no resolution-specific art but
+could not show a non-black background around the logo. The NBUI boot logos
+are full-screen 24-bit BMPs on `#181A21`, generated for each panel resolution
+(Brick `1024x768`, Smart Pro `1280x720`, H700 sizes under
+`skeleton/EXTRAS/Tools/h700/Bootlogo.pak/*/`).
+
+`generate_bootlogos.py` regenerates every known preset from
+`skeleton/SYSTEM/res/logo.png`. For a new device resolution:
+
+```sh
+python3 design/neo-splash/generate_bootlogos.py \
+  --size 1280x720 --out skeleton/EXTRAS/Tools/tgXXXX/Bootlogo.pak/<device>/bootlogo.bmp
+```
+
+Add the new device/resolution (and its `Bootlogo.pak` folders if needed) to
+`TARGETS` in the script so full regeneration covers it too.

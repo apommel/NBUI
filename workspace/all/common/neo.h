@@ -199,5 +199,6 @@ void NEO_blitHardwareHints(SDL_Surface* dst, int show_setting);
 int NEO_blitButtonGroup(char** pairs, int primary, SDL_Surface* dst, int align_right);
 void NEO_header(SDL_Surface* dst, const char* kicker, const char* title, int max_right);
 void NEO_message(SDL_Surface* dst, const char* msg, SDL_Rect area);
+void NEO_power_screen(SDL_Surface* dst, const char* msg);
 
 #endif

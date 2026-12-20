@@ -69,9 +69,13 @@ launcher.
   shipped NextUI logo, so user-selected custom boot logos are preserved.
 - `show2` uses the embedded Space Grotesk Bold font and always-dark Neo palette
   (`#181A21` background, `#ECEEF2` text). Its indeterminate install/update bar
-  matches the shared `NEO_progress` card style and bounces at double speed.
-  Install/update FIFO messages report the current stage (`Preparing files...`,
-  `Extracting ...`, `Finalizing ...`, `Starting NextUI...`).
+  matches the shared `NEO_progress` card style and uses ease-out cubic
+  sweeps that start fast and slow into each side. Install/update FIFO messages
+  report the current stage (`Preparing files...`, `Extracting NBUI files...`,
+  `Finalizing ...`, `Starting NBUI...`).
+- Power off/reboot uses the shared `NEO_power_screen` (`NEO_BG` canvas, NBUI
+  logo, Space Grotesk Bold `NEO_INK` message) instead of the legacy font and
+  colour palette.
 
 ## Type system
 

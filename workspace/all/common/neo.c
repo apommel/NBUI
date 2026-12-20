@@ -660,6 +660,55 @@ void NEO_message(SDL_Surface* dst, const char* msg, SDL_Rect area) {
 	NEO_text(dst, font.neoBold, fitted, card.x, card.y + (card.h - TTF_FontHeight(font.neoBold)) / 2, card.w, neo_ink(), 0);
 }
 
+void NEO_power_screen(SDL_Surface* dst, const char* msg) {
+	if (!dst) return;
+	NEO_fill(dst, (SDL_Rect){0, 0, dst->w, dst->h}, NEO_color(NEO_BG));
+
+	SDL_Surface* logo = IMG_Load(RES_PATH "/logo.png");
+	if (logo) {
+		int logo_h = dst->h / 5;
+		int logo_w = logo->h > 0 ? logo->w * logo_h / logo->h : 0;
+		int max_w = dst->w * 8 / 10;
+		if (logo_w > max_w && logo_w > 0) {
+			logo_w = max_w;
+			logo_h = logo->h * logo_w / logo->w;
+		}
+		if (logo_w > 0 && logo_h > 0) {
+			SDL_Rect r = {(dst->w - logo_w) / 2, (dst->h - logo_h) / 2, logo_w, logo_h};
+			SDL_BlitScaled(logo, NULL, dst, &r);
+		}
+		SDL_FreeSurface(logo);
+	}
+
+	if (!msg || !*msg || !font.neoBold) return;
+	char copy[512];
+	snprintf(copy, sizeof(copy), "%s", msg);
+	char* lines[8];
+	int line_count = 0;
+	char* p = copy;
+	while (line_count < 8) {
+		lines[line_count++] = p;
+		char* nl = strchr(p, '\n');
+		if (!nl) break;
+		*nl = '\0';
+		p = nl + 1;
+	}
+
+	int line_h = TTF_FontHeight(font.neoBold);
+	int line_gap = MAX(1, SCALE1(1));
+	int block_h = line_count * line_h + (line_count - 1) * line_gap;
+	int y = dst->h * 82 / 100 - block_h / 2;
+	if (y < 0) y = 0;
+	int max_w = dst->w - SCALE1(40);
+	if (max_w < 1) max_w = 1;
+	for (int i = 0; i < line_count; i++) {
+		char fitted[256];
+		NEO_fit_text(font.neoBold, lines[i], fitted, sizeof(fitted), max_w);
+		NEO_text(dst, font.neoBold, fitted, 0, y, dst->w, NEO_color(NEO_INK), 0);
+		y += line_h + line_gap;
+	}
+}
+
 void NEO_stat_card(SDL_Surface* dst, SDL_Rect r, const NEO_StatCard* card) {
 	if (!dst || !card) return;
 	int border = NEO_border_width();

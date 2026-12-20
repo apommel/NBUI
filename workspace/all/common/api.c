@@ -4508,13 +4508,9 @@ void PWR_powerOff(int reboot)
 			msg = exists(AUTO_RESUME_PATH) ? (char *)"Quicksave created,\npower off now" : (char *)"Power off now";
 		}
 
-		// LOG_info("PWR_powerOff %s (%ix%i)\n", gfx.screen, gfx.screen->w, gfx.screen->h);
-
-		// TODO: for some reason screen's dimensions end up being 0x0 in GFX_blitMessage...
-
 		PLAT_clearLayers(0);
 		PLAT_clearAll();
-		GFX_blitMessage(font.large, msg, gfx.screen, &(SDL_Rect){0, 0, gfx.screen->w, gfx.screen->h}); //, NULL);
+		NEO_power_screen(gfx.screen, msg);
 		GFX_flip(gfx.screen);
 
 		system("killall -TERM keymon.elf");
